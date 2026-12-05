@@ -46,6 +46,7 @@ typedef struct {
 	size_t map_size;
 	struct wsdisplay_fbinfo fbinfo;
 	int stride;
+	uint8_t *saved;		/* framebuffer contents saved at startup */
 } WSFBContext;
 
 static WSFBContext g_ws = { .fd = -1 };
@@ -98,15 +99,29 @@ static int init_wsfb(WSFBContext *ws) {
 		return -1;
 	}
 
+	/*
+	 * Save the current screen contents so they can be restored on exit.
+	 * Other users of the display (e.g. X) do not know that the
+	 * framebuffer was overwritten and will not repaint it by themselves.
+	 */
+	ws->saved = malloc(ws->map_size);
+	if (ws->saved != NULL)
+		memcpy(ws->saved, ws->map, ws->map_size);
+
 	return 0;
 }
 
 static void cleanup_wsfb(WSFBContext *ws) {
 	if (ws->map && ws->map != MAP_FAILED) {
-		memset(ws->map, 0, ws->map_size);
+		if (ws->saved != NULL)
+			memcpy(ws->map, ws->saved, ws->map_size);
+		else
+			memset(ws->map, 0, ws->map_size);
 		munmap(ws->map, ws->map_size);
 		ws->map = NULL;
 	}
+	free(ws->saved);
+	ws->saved = NULL;
 	if (ws->fd >= 0) {
 		int mode = WSDISPLAYIO_MODE_EMUL;
 		ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode);
