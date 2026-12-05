@@ -77,10 +77,15 @@ The causes below are hypotheses from reading the code; they are not yet verified
   - `cleanup_wsfb()` clears the whole framebuffer (`memset(ws->map, 0, ...)`), which also erases the desktop contents. X does not know the framebuffer was changed behind its back, so it does not repaint.
   - Only regions the mouse pointer passes over are redrawn (X repaints on pointer/expose events), which confirms that X's own state is intact and only the pixels were lost.
   - Switching `WSDISPLAYIO_MODE_EMUL` back does not restore the X contents.
+- Verification results (Wii U, X running on `ttyE0`):
+  - `WSDISPLAYIO_GMODE` on `/dev/ttyE0` returns `EMUL` (0) even while X is running, so the mode **cannot be used to detect X**. It also means X does not block the player's `WSDISPLAYIO_SMODE(DUMBFB)`, so both can write the framebuffer at the same time.
+  - `/tmp/.X0-lock` (root-owned, 11 bytes = PID + newline) exists while X is running, as does `/tmp/.X11-unix`. These can be used for detection.
+  - Ctrl+Alt+F2 does not switch screens under MATE. Note that `ttyE1`-`ttyE3` are `off` in `/etc/ttys`, and whether extra screens exist (`wsconscfg -g`) is not yet checked, so this is not necessarily MATE's fault.
 - Proposed fixes:
   - Save the framebuffer contents at start (`stride * height` bytes, ~3.6 MB for 1280x720x32bpp) and restore them on exit instead of clearing to black, in both the normal and signal-driven exit paths.
-  - Detect that X is using the display (for example `WSDISPLAYIO_GMODE` returning a non-EMUL mode on the screen, or `$DISPLAY` set) and either refuse to run or print a warning.
-  - Document in README that playback should be started from a text console that X is not using (for example another `ttyE*` virtual terminal), not from an X terminal.
+  - Detect a running X server by reading `/tmp/.X*-lock`, parsing the PID and checking it with `kill(pid, 0)` (`EPERM` also means alive; this avoids false positives from stale lock files). If X is running, print a warning and exit, with an option (for example `-f`) to override.
+  - Allow selecting the device with an environment variable or option (for example `WSFB_DEV=/dev/ttyE1`); the device is currently hard-coded to `/dev/ttyE0` first.
+  - Document in README that playback should be started from a text console that X is not using, not from an X terminal.
 - Information still needed from the device:
-  - Whether the corruption persists when the player is run from a different virtual terminal while X is on `ttyE0`.
-  - Whether `WSDISPLAYIO_GMODE` reports `EMUL` or `MAPPED` for `ttyE0` while X is running.
+  - Output of `wsconscfg -g` (are screens other than `ttyE0` configured?). To create one: `wsconscfg -t 80x25 1`, then set `ttyE1` to `on` in `/etc/ttys`.
+  - Whether the corruption persists when the player writes to another virtual terminal (needs the device override above) while X is on `ttyE0`. Testing with a lighter window manager such as `twm` instead of MATE may help isolate key-binding issues.
