@@ -36,3 +36,30 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
   - Implement FDT attachment glue (`vc4_fdt.c`) for Broadcom BCM2835/2836/2837/2711 (`/soc/gpu`, `/soc/v3d`, `/soc/hdmi`).
   - Enable `/dev/dri/card0` support on NetBSD/evbarm to unlock hardware-accelerated DRM rendering (`mpv --vo=drm`).
 
+
+## 5. Known Issues (Code Review, 2026-12-05)
+
+Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verified on hardware).
+
+- [ ] **`-mfpu=neon` may still be applied on aarch64** (`Makefile`):
+  - On NetBSD, `uname -m` returns the *machine* (`evbarm`) even on aarch64 boards; the CPU architecture (`aarch64`, `earmv7hf`, `earmv6hf`) is reported by `uname -p`.
+  - Because the condition matches `evbarm`, `-mfpu=neon` is likely still added on aarch64 (and also on ARMv6 / RPi1, which has no NEON).
+  - Suggested fix: use `uname -p` and add the flag only for `earmv7hf`.
+- [ ] **Buffer overrun on non-32bpp framebuffers** (`wsfb_player.c`, `sws_getContext`):
+  - The destination format is always 32bpp (`BGR0` / `RGB0` / `0RGB`), but `stride` and `map_size` are derived from the actual framebuffer depth.
+  - On 16bpp (or 8bpp) displays, `sws_scale` writes past the end of the mmap'd region.
+  - Suggested fix: reject `fbinfo.depth != 32`, or add `RGB565` output for 16bpp.
+- [ ] **Frame threading is disabled by `AV_CODEC_FLAG_LOW_DELAY`**:
+  - FFmpeg disables `FF_THREAD_FRAME` when `AV_CODEC_FLAG_LOW_DELAY` is set, leaving only slice threading, which is ineffective for single-slice H.264 streams.
+  - This likely explains the modest gain on RPi2 (7.92 -> 9.41 FPS with `thread_count=4`).
+  - Suggested fix: drop `AV_CODEC_FLAG_LOW_DELAY` (file playback does not need it) and re-benchmark.
+- [ ] **No decoder flush at EOF**:
+  - After `av_read_frame()` returns EOF, `avcodec_send_packet(codec_ctx, NULL)` is never sent, so frames buffered in the decoder (more with frame threading) are lost.
+  - Also, a packet rejected with `AVERROR(EAGAIN)` is discarded instead of being resent.
+- [ ] **Aspect ratio is not preserved**:
+  - Video is stretched to the full framebuffer size. Letterboxing (scale to fit + centering offset into `g_ws.map`) would also reduce `swscale` work.
+- [ ] **Missing error checks**:
+  - The return values of `sws_getContext`, `avcodec_alloc_context3`, `av_packet_alloc`, and `av_frame_alloc` are not checked for `NULL`.
+- [ ] **Frame skipping is capped at 50%**:
+  - Only even-numbered frames can be dropped (`processed_frames % 2 == 0`), so at most half of the frames are skipped; the RESULTS.md runs hit exactly this cap (150 / 300).
+  - The `usleep` check runs before the drop decision; consider deciding drop first and skipping `sws_scale` for any late frame (possibly with a lateness threshold rather than parity).
