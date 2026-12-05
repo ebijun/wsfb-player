@@ -63,3 +63,24 @@ Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verifie
 - [ ] **Frame skipping is capped at 50%**:
   - Only even-numbered frames can be dropped (`processed_frames % 2 == 0`), so at most half of the frames are skipped; the RESULTS.md runs hit exactly this cap (150 / 300).
   - The `usleep` check runs before the drop decision; consider deciding drop first and skipping `sws_scale` for any late frame (possibly with a lateness threshold rather than parity).
+
+## 6. Known Issues (Wii U / MATE Desktop, reported 2026-12-05)
+
+Observed on NetBSD/evbppc (Nintendo Wii U) with the MATE desktop started from `~/.xinitrc` via `xinit`.
+`ps` shows the X session (`sh ~/.xinitrc`, `uim-xim`) running on `ttyE0`, i.e. the **same wscons screen that `wsfb-player` opens** (`/dev/ttyE0` is tried first).
+The causes below are hypotheses from reading the code; they are not yet verified on hardware.
+
+- [ ] **Video is corrupted while Eye of MATE displays an animated GIF**:
+  - X and `wsfb-player` mmap and write the same framebuffer. Each GIF frame makes Eye of MATE repaint its own window region over the video.
+  - `wsfb-player` has no check for whether X owns the screen.
+- [ ] **Screen stays black after exit when started on top of the MATE desktop**:
+  - `cleanup_wsfb()` clears the whole framebuffer (`memset(ws->map, 0, ...)`), which also erases the desktop contents. X does not know the framebuffer was changed behind its back, so it does not repaint.
+  - Only regions the mouse pointer passes over are redrawn (X repaints on pointer/expose events), which confirms that X's own state is intact and only the pixels were lost.
+  - Switching `WSDISPLAYIO_MODE_EMUL` back does not restore the X contents.
+- Proposed fixes:
+  - Save the framebuffer contents at start (`stride * height` bytes, ~3.6 MB for 1280x720x32bpp) and restore them on exit instead of clearing to black, in both the normal and signal-driven exit paths.
+  - Detect that X is using the display (for example `WSDISPLAYIO_GMODE` returning a non-EMUL mode on the screen, or `$DISPLAY` set) and either refuse to run or print a warning.
+  - Document in README that playback should be started from a text console that X is not using (for example another `ttyE*` virtual terminal), not from an X terminal.
+- Information still needed from the device:
+  - Whether the corruption persists when the player is run from a different virtual terminal while X is on `ttyE0`.
+  - Whether `WSDISPLAYIO_GMODE` reports `EMUL` or `MAPPED` for `ttyE0` while X is running.
