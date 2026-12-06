@@ -119,6 +119,6 @@ Build `54ac56b`.
   because more pixels are converted.
 - Interrupted playback: `pkill -TERM` after 5 s ended after 4.83 s
   (`Total Processed: 119 frames`), letterboxed 1706x1280 output. OK.
-- Not tested: Ctrl+C, whether the console / desktop was restored after the
-  interrupted run (not reported), a screen with the same aspect ratio as the
-  video, and the Wii U.
+- Screen restore after the interrupted run: OK (console / desktop restored).
+- Not tested: Ctrl+C, a screen with the same aspect ratio as the video, and the
+  Wii U.
