@@ -371,6 +371,17 @@ typedef struct {
 	double late_threshold;		/* seconds a frame may be late before it is dropped */
 	int max_consecutive_drops;	/* 0 disables dropping */
 	int consecutive_drops;
+	/*
+	 * Optional back buffer: convert into cacheable system memory and copy
+	 * the finished frame into the (probably uncached) framebuffer.
+	 */
+	uint8_t *back;
+	int back_stride;
+	uint8_t *fb_dst;	/* top left corner of the picture in the framebuffer */
+	int fb_stride;
+	int dst_w, dst_h;
+	/* time spent per stage, for WSFB_STATS=1 */
+	double t_convert, t_copy;
 } PlayState;
 
 /*
@@ -424,10 +435,30 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 		}
 		ps->consecutive_drops = 0;
 
+		double t0 = get_time_sec();
+
 		sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
 			  frame->linesize, 0, ps->src_height,
 			  ps->dst_data, ps->dst_linesize);
 
+		double t1 = get_time_sec();
+
+		if (ps->back != NULL) {
+			size_t row = (size_t)ps->dst_w * 4;
+
+			if ((size_t)ps->fb_stride == row && ps->back_stride == (int)row) {
+				memcpy(ps->fb_dst, ps->back, row * (size_t)ps->dst_h);
+			} else {
+				for (int y = 0; y < ps->dst_h; y++)
+					memcpy(ps->fb_dst + (size_t)y * ps->fb_stride,
+					       ps->back + (size_t)y * ps->back_stride, row);
+			}
+		}
+
+		double t2 = get_time_sec();
+
+		ps->t_convert += t1 - t0;
+		ps->t_copy += t2 - t1;
 		ps->rendered_frames++;
 	}
 	return -1;
@@ -528,6 +559,7 @@ int main(int argc, char **argv) {
 	struct SwsContext *sws_ctx = NULL;
 	AVPacket *pkt = NULL;
 	AVFrame *frame = NULL;
+	uint8_t *back_buf = NULL;
 	int exit_code = 1;
 
 	codec_ctx = avcodec_alloc_context3(codec);
@@ -596,11 +628,21 @@ int main(int argc, char **argv) {
 	int dst_x = 0, dst_y = 0;
 
 	if (env_int("WSFB_STRETCH", 0) == 0) {
-		fit_rect(g_ws.fbinfo.width, g_ws.fbinfo.height,
-		    codecpar->width, codecpar->height,
-		    codecpar->sample_aspect_ratio.num,
-		    codecpar->sample_aspect_ratio.den,
-		    &dst_w, &dst_h, &dst_x, &dst_y);
+		if (env_int("WSFB_NOSCALE", 0) != 0 &&
+		    (unsigned)codecpar->width <= g_ws.fbinfo.width &&
+		    (unsigned)codecpar->height <= g_ws.fbinfo.height) {
+			/* 1:1, centered: no scaling, far fewer pixels to convert */
+			dst_w = codecpar->width;
+			dst_h = codecpar->height;
+			dst_x = (int)(g_ws.fbinfo.width - dst_w) / 2;
+			dst_y = (int)(g_ws.fbinfo.height - dst_h) / 2;
+		} else {
+			fit_rect(g_ws.fbinfo.width, g_ws.fbinfo.height,
+			    codecpar->width, codecpar->height,
+			    codecpar->sample_aspect_ratio.num,
+			    codecpar->sample_aspect_ratio.den,
+			    &dst_w, &dst_h, &dst_x, &dst_y);
+		}
 		/* the bars are never written by sws_scale(): clear them once */
 		memset(g_ws.map, 0, g_ws.map_size);
 	}
@@ -637,13 +679,33 @@ int main(int argc, char **argv) {
 		.late_threshold = env_int("WSFB_LATE_MS", 66) / 1000.0,
 		.max_consecutive_drops = env_int("WSFB_MAX_DROP", 3),
 	};
-	ps.dst_data[0] = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
-	ps.dst_linesize[0] = g_ws.stride;
+	ps.dst_w = dst_w;
+	ps.dst_h = dst_h;
+	ps.fb_dst = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
+	ps.fb_stride = g_ws.stride;
+	if (env_int("WSFB_BACKBUF", 0) != 0) {
+		/* convert in cacheable memory, then copy the frame to the framebuffer */
+		ps.back_stride = dst_w * 4;
+		back_buf = malloc((size_t)ps.back_stride * (size_t)dst_h);
+		if (back_buf == NULL) {
+			fprintf(stderr, "Error: Out of memory\n");
+			goto out;
+		}
+		ps.back = back_buf;
+		ps.dst_data[0] = back_buf;
+		ps.dst_linesize[0] = ps.back_stride;
+	} else {
+		ps.dst_data[0] = ps.fb_dst;
+		ps.dst_linesize[0] = ps.fb_stride;
+	}
 
 	ps.start_time = get_time_sec();
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
+	printf("Render: %s%s\n",
+	       env_int("WSFB_BACKBUF", 0) != 0 ? "back buffer + copy" : "straight into the framebuffer",
+	       (env_int("WSFB_NOSCALE", 0) != 0 && dst_w == codecpar->width) ? ", no scaling (1:1)" : "");
 	printf("Display: %dx%d at (%d,%d) on a %ux%u screen\n",
 	       dst_w, dst_h, dst_x, dst_y,
 	       (unsigned)g_ws.fbinfo.width, (unsigned)g_ws.fbinfo.height);
@@ -696,10 +758,18 @@ int main(int argc, char **argv) {
 	if (total_elapsed > 0) {
 		printf("Actual Speed    : %.2f FPS\n", rendered_frames / total_elapsed);
 	}
+	if (env_int("WSFB_STATS", 0) != 0 && rendered_frames > 0) {
+		printf("Convert         : %.2f ms/frame (sws_scale%s)\n",
+		       ps.t_convert * 1000.0 / rendered_frames,
+		       ps.back ? " into the back buffer" : " straight into the framebuffer");
+		printf("Copy            : %.2f ms/frame\n",
+		       ps.t_copy * 1000.0 / rendered_frames);
+	}
 
 	exit_code = 0;
 
 out:
+	free(back_buf);
 	sws_freeContext(sws_ctx);
 	av_frame_free(&frame);
 	av_packet_free(&pkt);

@@ -1,0 +1,75 @@
+# Test Procedure: Colour Conversion and Framebuffer Output Speed
+
+Branch: `perf/render-speed`
+
+On the Raspberry Pi 3 the main thread spends about 88 ms to convert and write one
+1920x1080 frame (`TEST-frame-drop.md` section 6), which limits the display to
+about 11 FPS. `sws_scale()` currently writes straight into the memory-mapped
+framebuffer, which is normally uncached / write-combined: the colour conversion
+(many small, scattered writes) may be slow there. This branch adds ways to
+measure and to try alternatives, **all off by default** so nothing changes until
+the numbers say which one helps:
+
+| Environment variable | Effect |
+|---|---|
+| `WSFB_STATS=1` | At the end print the average `Convert` (`sws_scale`) and `Copy` time per rendered frame |
+| `WSFB_BACKBUF=1` | Convert into a malloc'ed (cacheable) back buffer, then copy the finished frame to the framebuffer (`memcpy`, one block if the rows are contiguous) |
+| `WSFB_NOSCALE=1` | Show the video 1:1, centered, without scaling when it fits the screen (1280x720 instead of 1920x1080 here: 2.25 times fewer pixels). The sample aspect ratio is ignored in this mode |
+
+A line `Render: ...` shows the mode in use.
+
+## 1. Build
+
+```sh
+cd /path/to/wsfb-player
+git fetch origin && git checkout perf/render-speed && git pull origin perf/render-speed
+make clean && make
+V=/home/jun/short10.mp4        # 1280x720, 10 s
+sudo -v
+```
+
+## 2. Measure the four combinations
+
+Text console (or add `-f` under X). Default frame dropping stays on, so each run
+takes about 10 s; the times are averages per **rendered** frame.
+
+```sh
+run() {
+  echo "== $*"
+  sudo env WSFB_STATS=1 "$@" ./wsfb-player "$V" | egrep 'Render|Display|Rendered|Dropped|Total Elapsed|Convert|Copy'
+}
+run WSFB_BACKBUF=0 WSFB_NOSCALE=0
+run WSFB_BACKBUF=1 WSFB_NOSCALE=0
+run WSFB_BACKBUF=0 WSFB_NOSCALE=1
+run WSFB_BACKBUF=1 WSFB_NOSCALE=1
+```
+
+## 3. What to look at
+
+- `Convert` of the first run is the cost of today's path. If it is close to the
+  88 ms estimated above, the conversion into the framebuffer is the bottleneck.
+- Second run: `Convert` drops a lot and `Copy` is small -> the framebuffer
+  memory is the slow part and the back buffer helps. If `Convert + Copy` is not
+  smaller than the first run's `Convert`, the framebuffer is not the problem and
+  the conversion (`swscale` on the CPU) is.
+- Third run: fewer pixels; shows how much of the cost scales with the output size.
+- `Rendered` and `Total Elapsed` show the effect on playback (with more
+  frames rendered, the picture is smoother).
+- Check the picture of every mode: no tearing garbage, bars black (the 1:1 mode
+  has large bars), the colours are correct.
+
+## 4. Check on other boards (optional)
+
+Repeat run 1 and 2 on the aarch64 and the earmv6hf Raspberry Pi, and on the Wii U
+(where `swscale` has no accelerated conversion for this format).
+
+## 5. Result template
+
+```
+Date / device / OS version / screen:
+run 1 (default):          Convert=  Copy=  Rendered=  Elapsed=
+run 2 (BACKBUF):          Convert=  Copy=  Rendered=  Elapsed=
+run 3 (NOSCALE):          Convert=  Copy=  Rendered=  Elapsed=
+run 4 (BACKBUF+NOSCALE):  Convert=  Copy=  Rendered=  Elapsed=
+Picture OK in all modes:
+```
