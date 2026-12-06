@@ -273,4 +273,4 @@ should approach 302.
 - One thread of the own scaler is as fast as two swscale threads; two threads
   give 35.5 ms and 266 of 302 frames (about 26 FPS).
 - 4 threads are again no better than 2.
-- Picture quality (colours, seams between bands): not yet reported.
+- Picture quality: correct. A red wavy line seen on the right side was a loose HDMI connection of the display, not a software problem.
