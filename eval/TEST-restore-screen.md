@@ -28,8 +28,9 @@ git checkout fix/restore-screen-on-exit && git pull origin fix/restore-screen-on
 - Start MATE and open several windows so that loss of the desktop is obvious.
 - `xrefresh` must be installed (`pkgin install xrefresh`).
 - Run the player as root from an xterm / MATE terminal (it opens `/dev/ttyE0`).
-  For root to be allowed to talk to X, run it with `sudo` (so `SUDO_USER` is set)
-  or set `XAUTHORITY=/home/jun/.Xauthority` yourself.
+  The player finds the X authority file from the X server's `-auth <file>`
+  argument (`ps -ww -o args= -p $(cat /tmp/.X0-lock)`), so it works from a root
+  shell, with `sudo`, or with `su`. `XAUTHORITY`, if set, takes precedence.
 - Prepare a short video that can be played to the end: `/path/to/short.mp4`.
 
 ## 3. Baseline (unfixed `main` build)
@@ -53,9 +54,10 @@ the mouse pointer passes over are redrawn.
 | B | Press Ctrl+C during playback | Same as A |
 | C | During playback, run `pkill -TERM wsfb-player` from another terminal (ssh / tmux) | Same as A |
 | D | Without X, run on the text console (`ttyE0`) and exit | No X-related message; console behaves as before |
-| E | Under X as root without `sudo` and without `XAUTHORITY` | The desktop stays black and the player prints the `xrefresh` command to run by hand; running it restores the desktop |
+| E | Run from a root shell (no `sudo`, `XAUTHORITY` unset) | Same as A |
+| F | Set `XAUTHORITY=/nonexistent` and run | The desktop stays black and the player prints an `xrefresh` command; running that command as printed restores the desktop only if the path is valid |
 
-A-C and E are performed under X. D is performed on a text console.
+A-C, E and F are performed under X. D is performed on a text console.
 
 ## 5. Regression checks
 
@@ -78,5 +80,6 @@ B:
 C:
 D:
 E:
+F:
 FPS: main = ?? / branch = ??
 ```
