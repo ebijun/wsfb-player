@@ -207,3 +207,22 @@ The picture area of the framebuffer is now wrapped with `av_buffer_create()`
 - **the picture is on the screen** (not black), colours correct, no seams;
 - `Convert` against the 95 ms of one thread;
 - no `Warning: sws_scale_frame() failed` line.
+
+### Result of the third try (build `c96ab5e`), RPi 3, 2026-12-06
+
+The picture is shown correctly for every setting (no black screen, colours
+correct, no seams) and there is no `sws_scale_frame()` warning.
+
+| `WSFB_SWS_THREADS` | Convert (ms/frame) | Rendered | Dropped |
+|-------------------:|-------------------:|---------:|--------:|
+| 1                  | 94.35              | 100      | 202     |
+| 2                  | 56.81              | 174      | 128     |
+| 4                  | 58.26              | 164      | 138     |
+
+- Threaded scaling works: 2 threads cut the conversion time by about 40 %
+  (95 -> 57 ms) and raise the shown frames from 100 to 174 of 302 (about 17 FPS).
+- 4 threads are no better than 2 (58 ms), so the gain stops at 2 threads.
+  Probably the scaling is limited by memory bandwidth, or by the decoder
+  threads using the same cores.
+- Still short of 30 FPS (the 1:1 case is 18 ms). Further ideas: a cheaper
+  scaler for the upscale, or `WSFB_NOSCALE` as a documented option.
