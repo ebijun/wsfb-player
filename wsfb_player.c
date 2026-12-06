@@ -367,7 +367,26 @@ typedef struct {
 	int rendered_frames;
 	int dropped_frames;
 	int processed_frames;
+	/* frame dropping policy, see should_drop() */
+	double late_threshold;		/* seconds a frame may be late before it is dropped */
+	int max_consecutive_drops;	/* 0 disables dropping */
+	int consecutive_drops;
 } PlayState;
+
+/*
+ * Decide whether a decoded frame is dropped instead of being converted and
+ * written to the screen.  A frame is dropped when it is later than
+ * late_threshold seconds (delay is negative when late).  Decoding still
+ * happens for every frame, but skipping the conversion and the framebuffer
+ * write lets playback catch up with the clock.  At most
+ * max_consecutive_drops frames in a row are dropped so that the picture
+ * keeps being updated (the old rule dropped only every second frame, i.e.
+ * at most 50 %, which was too little on slow boards).
+ */
+static int should_drop(double delay, int consecutive_drops,
+		       int max_consecutive_drops, double late_threshold) {
+	return delay < -late_threshold && consecutive_drops < max_consecutive_drops;
+}
 
 /*
  * Receive every frame the decoder has ready and show (or drop) it.
@@ -397,10 +416,13 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 			usleep((useconds_t)(delay * 1e6));
 		}
 
-		if (delay < -0.066 && (ps->processed_frames % 2 == 0)) {
+		if (should_drop(delay, ps->consecutive_drops,
+		    ps->max_consecutive_drops, ps->late_threshold)) {
 			ps->dropped_frames++;
+			ps->consecutive_drops++;
 			continue;
 		}
+		ps->consecutive_drops = 0;
 
 		sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
 			  frame->linesize, 0, ps->src_height,
@@ -607,6 +629,13 @@ int main(int argc, char **argv) {
 		.sws_ctx = sws_ctx,
 		.src_height = codecpar->height,
 		.frame_delay = frame_delay,
+		/*
+		 * Tunable without rebuilding:
+		 *   WSFB_LATE_MS  how late a frame may be before it is dropped (default 66)
+		 *   WSFB_MAX_DROP most frames dropped in a row (default 3, 0 = never drop)
+		 */
+		.late_threshold = env_int("WSFB_LATE_MS", 66) / 1000.0,
+		.max_consecutive_drops = env_int("WSFB_MAX_DROP", 3),
 	};
 	ps.dst_data[0] = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
 	ps.dst_linesize[0] = g_ws.stride;
@@ -618,6 +647,8 @@ int main(int argc, char **argv) {
 	printf("Display: %dx%d at (%d,%d) on a %ux%u screen\n",
 	       dst_w, dst_h, dst_x, dst_y,
 	       (unsigned)g_ws.fbinfo.width, (unsigned)g_ws.fbinfo.height);
+	printf("Frame drop: late > %d ms, at most %d in a row\n",
+	       (int)(ps.late_threshold * 1000.0 + 0.5), ps.max_consecutive_drops);
 	printf("Decoder threads: %d (%s)\n", codec_ctx->thread_count,
 	       (codec_ctx->active_thread_type == (FF_THREAD_FRAME | FF_THREAD_SLICE)) ? "frame+slice" :
 	       (codec_ctx->active_thread_type & FF_THREAD_FRAME) ? "frame" :

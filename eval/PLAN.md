@@ -29,7 +29,8 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
 - [ ] **Endianness Verification**: Verify Big-Endian color output (`AV_PIX_FMT_0RGB`) on PowerPC architectures (e.g., Nintendo Wii U).
 - [ ] **Speed up color conversion and framebuffer output (the next bottleneck)**:
   - With frame threading the Raspberry Pi 3 (4 cores) reaches only about 9.7 FPS for 1280x720 although the stream is 30 FPS (`eval/TEST-threading.md`), and 4 or 5 decoder threads give the same result.
-  - Hypothesis (not measured yet): the remaining time is spent in `sws_scale()` (YUV420P -> 32bpp conversion, `SWS_POINT`) and the writes into the framebuffer, which run serially on the main thread after each decoded frame. On the Wii U `swscale` also has no accelerated conversion for this format (`No accelerated colorspace conversion found from yuv420p to argb`).
+  - Measured indirectly (`eval/TEST-frame-drop.md` section 6): on the RPi 3 converting and writing one 1920x1080 frame costs about 88 ms on the main thread, against about 2 ms for the decode wait, so the displayed rate is limited to about 11 FPS.
+  - Hypothesis (the cause is the serial conversion): the remaining time is spent in `sws_scale()` (YUV420P -> 32bpp conversion, `SWS_POINT`) and the writes into the framebuffer, which run serially on the main thread after each decoded frame. On the Wii U `swscale` also has no accelerated conversion for this format (`No accelerated colorspace conversion found from yuv420p to argb`).
   - Measure first: time spent in `avcodec_receive_frame`, `sws_scale` and the framebuffer writes per frame (for example with `clock_gettime`, or by playing with the `sws_scale` call skipped).
   - Ideas: run `swscale` slices in worker threads, convert on a separate thread and overlap it with decoding, scale in the decoder's native resolution (letterboxing, see above) to reduce pixels, or convert to the framebuffer's native format through `sws` flags that have NEON / AltiVec paths.
 - [ ] **Dirty Region Optimization**: Optimize UI / OSD rendering to minimize CPU memory-bandwidth overhead.
@@ -65,7 +66,7 @@ Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verifie
   - Video is stretched to the full framebuffer size. Letterboxing (scale to fit + centering offset into `g_ws.map`) would also reduce `swscale` work.
 - [x] **Missing error checks** (fixed in branch `fix/null-checks`: all five calls are checked and cleaned up through one `out:` label; all five failure paths were forced with `eval/failshim.c` on an RPi 3 and exit with an error message without crashing; `ulimit -v` cannot reach them because under address space exhaustion NetBSD's libc (jemalloc) crashes in an FFmpeg frame worker thread, outside `wsfb-player`; see `eval/TEST-null-checks.md`):
   - The return values of `sws_getContext`, `avcodec_alloc_context3`, `av_packet_alloc`, and `av_frame_alloc` are not checked for `NULL`.
-- [ ] **Frame skipping is capped at 50%**:
+- [x] **Frame skipping is capped at 50%** (fixed in branch `fix/frame-drop`: a late frame is dropped at most `WSFB_MAX_DROP` times in a row (default 3) instead of only the even frames; on an RPi 3 a 10 s clip now plays in 10.2 s instead of 13.9 s, see `eval/TEST-frame-drop.md`):
   - Only even-numbered frames can be dropped (`processed_frames % 2 == 0`), so at most half of the frames are skipped; the RESULTS.md runs hit exactly this cap (150 / 300).
   - The `usleep` check runs before the drop decision; consider deciding drop first and skipping `sws_scale` for any late frame (possibly with a lateness threshold rather than parity).
 
