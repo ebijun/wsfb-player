@@ -76,3 +76,55 @@ Date / device / OS version:
 3: OK / NG
 4: limit -> message / exit status / crash
 ```
+
+## 6. Results (Raspberry Pi 3 Model B, earmv7hf, 2026-12-06)
+
+Build `0613c18`, `short10.mp4`.
+
+| Check | Result |
+|---|---|
+| 2: normal playback | OK: `exit=0`, 302 frames, screen restored |
+| 3: nonexistent file | OK: `Error: Could not open input file`, `exit=1` |
+| 3: `/etc/passwd` (not a video) | OK in the build before this branch (`Could not open input file`, `exit=1`); not repeated |
+| 4: allocation failure with `ulimit -v` | **The new checks were never reached** (see below) |
+
+### Findings from `ulimit -v`
+
+- With 20000 - 80000 KB the dynamic loader fails before `main()`
+  (`Cannot map anonymous memory`, `Shared object "libavcodec.so.61" not found`).
+- Around 160000 - 190000 KB the run either ends with the existing
+  `Error: Could not open codec` or **crashes with SIGSEGV** (exit 139), depending
+  on the limit and on the build. With `WSFB_THREADS=4`, 8 runs each at 168000
+  and 170000 KB: `main` (`cd9ee8a`) 8 ok / 0 segv, this branch 0 ok / 8 segv, also
+  when both binaries are run from `/tmp` (so the path is not the cause). With
+  `WSFB_THREADS=1` both builds were fine at every limit tried.
+- A core dump of the crash (build with `-g`) shows that it is **not in
+  wsfb-player**: an FFmpeg frame worker thread, just started, calls
+  `pthread_setname_np` -> `strdup` -> `malloc`; NetBSD libc's jemalloc fails
+  while initializing the thread's cache and dies in `pthread_mutex_trylock`:
+
+  ```
+  #0 pthread_mutex_trylock  (libpthread)
+  #1 je_arena_cache_bin_array_register  (libc)
+  #2 tsd_tcache_data_init  (libc)
+  ...
+  #5 je_malloc_default  (libc)
+  #6 strdup
+  #7 pthread_setname_np  (libpthread)
+  #8 frame_worker_thread  (libavcodec.so.61)
+  ```
+
+- The difference between `main` and this branch is therefore not a regression of
+  the checks: the changed code does not touch this path, and the two binaries
+  simply sit on different sides of a memory limit "cliff". The crash is a libc
+  / thread-creation problem under address space exhaustion.
+
+### Conclusion
+
+- `ulimit -v` cannot exercise `avcodec_alloc_context3`, `sws_getContext`,
+  `av_packet_alloc` or `av_frame_alloc` failing in `wsfb-player`: something else
+  fails first (loader, FFmpeg, libc). Those paths are **not verified**; the
+  condition and the cleanup were reviewed and compile cleanly.
+- A definitive test would make one specific `malloc` call fail with an
+  `LD_PRELOAD` shim; not done.
+- Not reproduced elsewhere: only on the Raspberry Pi 3.
