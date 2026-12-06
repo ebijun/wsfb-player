@@ -128,3 +128,66 @@ Build `0613c18`, `short10.mp4`.
 - A definitive test would make one specific `malloc` call fail with an
   `LD_PRELOAD` shim; not done.
 - Not reproduced elsewhere: only on the Raspberry Pi 3.
+
+## 7. Forcing each failure with `eval/failshim.c`
+
+`ulimit -v` cannot reach the new checks (section 6). `eval/failshim.c` is an
+`LD_PRELOAD` library that makes **one** of the calls fail when `wsfb-player`
+makes it, so each error path can be exercised on purpose. FFmpeg's libraries
+call the same functions internally, so a failure is only armed after the
+program reaches its own calls (after `avformat_find_stream_info()` for `ctx`,
+`params`, `scaler`; after `avcodec_open2()` for `packet`, `frame`). The shim
+needs no FFmpeg headers. Its arming logic was checked on Linux with a mock
+library (the internal calls succeed, only the program's own call fails).
+
+### Build
+
+```sh
+cd /path/to/wsfb-player
+cc -shared -fPIC -o /tmp/failshim.so eval/failshim.c
+```
+
+(On Linux `-ldl` may be needed; NetBSD has `dlsym` in libc.)
+
+### Run (text console, or add `-f` under X)
+
+```sh
+V=/home/jun/short10.mp4
+sudo -v
+for f in ctx params scaler packet frame; do
+  echo "== WSFB_FAIL=$f"
+  sudo env LD_PRELOAD=/tmp/failshim.so WSFB_FAIL=$f ./wsfb-player "$V"
+  echo "exit=$?"
+done
+```
+
+`sudo env ...` is needed because `sudo` does not pass `LD_PRELOAD` on its own.
+
+### Expected
+
+| `WSFB_FAIL` | Messages | exit |
+|---|---|---|
+| `ctx` | `[failshim] failing ctx`, `Error: Could not allocate codec context` | 1 |
+| `params` | `[failshim] failing params`, `Error: Could not copy codec parameters` | 1 |
+| `scaler` | `[failshim] failing scaler`, `Error: Could not create the scaler (1280x720, pixel format ... -> ...)` | 1 |
+| `packet` | `[failshim] failing packet`, `Error: Out of memory` | 1 |
+| `frame` | `[failshim] failing frame`, `Error: Out of memory` | 1 |
+
+For every row also check:
+
+- no `Segmentation fault` and no core dump;
+- the console / desktop is restored after the program exits (the screen was
+  not left in graphics mode or black);
+- without `WSFB_FAIL` (or with `WSFB_FAIL=none`) the playback is normal.
+
+### Result template
+
+```
+Date / device / OS version:
+ctx:     messages / exit / screen restored
+params:
+scaler:
+packet:
+frame:
+none:    normal playback
+```
