@@ -73,7 +73,9 @@ The causes below are hypotheses from reading the code; they are not yet verified
 - [ ] **Video is corrupted while Eye of MATE displays an animated GIF**:
   - X and `wsfb-player` mmap and write the same framebuffer. Each GIF frame makes Eye of MATE repaint its own window region over the video.
   - `wsfb-player` has no check for whether X owns the screen.
-- [ ] **Screen stays black after exit when started on top of the MATE desktop**:
+- [x] **Screen stays black after exit when started on top of the MATE desktop** (fixed in `a5ae785`, branch `fix/restore-screen-on-exit`):
+  - **Resolution**: saving/restoring the framebuffer did not help because X does not notice the direct writes. The player now detects X through `/tmp/.X<n>-lock`, finds its authority file from the server's `-auth` argument and runs `xrefresh` 300 ms after leaving DUMBFB mode (tunable with `WSFB_REFRESH_DELAY_MS` / `WSFB_REFRESH_COUNT`). Verified on Wii U; see `eval/TEST-restore-screen.md` section 9.
+  - Original analysis:
   - `cleanup_wsfb()` clears the whole framebuffer (`memset(ws->map, 0, ...)`), which also erases the desktop contents. X does not know the framebuffer was changed behind its back, so it does not repaint.
   - Only regions the mouse pointer passes over are redrawn (X repaints on pointer/expose events), which confirms that X's own state is intact and only the pixels were lost.
   - Switching `WSDISPLAYIO_MODE_EMUL` back does not restore the X contents.
