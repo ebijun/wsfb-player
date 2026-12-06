@@ -114,3 +114,32 @@ Date / device / OS version:
 6:
 7: (optional)
 ```
+
+## 9. Results (Wii U, 2026-12-06)
+
+Build: branch `fix/detect-x-and-device` at `50acda2`.
+Steps 1-6 have **not** been run on hardware yet.
+
+### Step 7: writing to another screen (`WSFB_DEV=/dev/ttyE1`)
+
+Setup: MATE on `ttyE0`, Eye of MATE showing an animated GIF; `wsconscfg -g` (as
+root) printed `1` and `wsconscfg -t 80x25 1` answered `screen 1 is already
+configured`, so `/dev/ttyE1` already existed.
+
+```sh
+sudo env WSFB_DEV=/dev/ttyE1 ./wsfb-player -f "$V"
+```
+
+- NG: the MATE desktop and the video were mixed on the screen. Writing to a
+  different wscons screen does **not** avoid the corruption on the Wii U,
+  presumably because all screens share the same physical framebuffer.
+- NG: after Ctrl+C only the GIF window and the MATE menu bar were visible and
+  the rest stayed black. No "could not be repainted" message was printed
+  (`xrefresh` exited with status 0), but running `DISPLAY=:0 xrefresh` by hand
+  did not repaint the desktop either, unlike the earlier failures with
+  `ttyE0`. Restarting X is needed to recover (not confirmed on hardware yet).
+- `wsconsctl display.focus` does not exist on this system, so the screen focus
+  could not be switched to investigate further.
+
+Conclusion: do not use `WSFB_DEV` to work around X on the same display. Stop X
+and run the player from a text console.

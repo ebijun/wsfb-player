@@ -71,6 +71,7 @@ Observed on NetBSD/evbppc (Nintendo Wii U) with the MATE desktop started from `~
 The causes below are hypotheses from reading the code; they are not yet verified on hardware.
 
 - [ ] **Video is corrupted while Eye of MATE displays an animated GIF**:
+  - **Finding (Wii U, 2026-12-06)**: writing to another wscons screen (`WSFB_DEV=/dev/ttyE1`) while X runs on `ttyE0` does not avoid the corruption, and left the desktop black even after a manual `xrefresh` (see `eval/TEST-detect-x.md` section 9). The corruption cannot be avoided while X is running; the player therefore refuses to start under X unless `-f` is given (branch `fix/detect-x-and-device`, pending hardware verification of steps 1-6).
   - X and `wsfb-player` mmap and write the same framebuffer. Each GIF frame makes Eye of MATE repaint its own window region over the video.
   - `wsfb-player` has no check for whether X owns the screen.
 - [x] **Screen stays black after exit when started on top of the MATE desktop** (fixed in `a5ae785`, branch `fix/restore-screen-on-exit`):
