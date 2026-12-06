@@ -1,6 +1,11 @@
 # Test Procedure: Repaint the X Desktop on Exit
 
-Branch: `fix/restore-screen-on-exit`
+Branch: `fix/restore-screen-on-exit` (merged into `main`)
+
+> Since `fix/detect-x-and-device`, the player **refuses to start while an X
+> server is running** unless `-f` is given. All runs below that are performed
+> under X therefore use `-f`. The baseline must be built from the commit before
+> that change (`80f7367`), which does not have the check.
 
 Verifies that `wsfb-player` makes a running X server repaint the desktop at
 exit. The problem was reported on NetBSD/evbppc (Nintendo Wii U) with the MATE
@@ -17,17 +22,18 @@ restored the whole desktop. The player now detects X through
 ```sh
 cd /usr/local/Github/wsfb-player
 git fetch origin
-git checkout main && git pull origin main && make clean && make && cp wsfb-player /tmp/wsfb-player.main
-git checkout fix/restore-screen-on-exit && git pull origin fix/restore-screen-on-exit && make clean && make
+git checkout 80f7367 && make clean && make && cp wsfb-player /tmp/wsfb-player.main   # baseline (no restore, no X check)
+git checkout main && git pull origin main && make clean && make
 ```
 
-`/tmp/wsfb-player.main` is the unfixed build, used as the baseline.
+`/tmp/wsfb-player.main` is the unfixed build (commit `80f7367`), used as the baseline.
+`git checkout 80f7367` leaves a detached HEAD; `git checkout main` returns to the branch.
 
 ## 2. Preparation
 
 - Start MATE and open several windows so that loss of the desktop is obvious.
 - `xrefresh` must be installed (`pkgin install xrefresh`).
-- Run the player as root from an xterm / MATE terminal (it opens `/dev/ttyE0`).
+- Run the player as root (or with `sudo`) from an xterm / MATE terminal (it opens `/dev/ttyE0`).
   The player finds the X authority file from the X server's `-auth <file>`
   argument (`ps -ww -o args= -p $(cat /tmp/.X0-lock)`), so it works from a root
   shell, with `sudo`, or with `su`. `XAUTHORITY`, if set, takes precedence.
@@ -45,31 +51,30 @@ the mouse pointer passes over are redrawn.
 ## 4. Fixed build
 
 ```sh
-./wsfb-player /path/to/short.mp4
+sudo ./wsfb-player -f /path/to/short.mp4
 ```
 
 | # | Action | Expected result |
 |---|---|---|
 | A | Let playback run to the end | The whole desktop is repainted (no black screen), no message printed |
 | B | Press Ctrl+C during playback | Same as A |
-| C | During playback, run `pkill -TERM wsfb-player` from another terminal (ssh / tmux) | Same as A |
-| D | Without X, run on the text console (`ttyE0`) and exit | No X-related message; console behaves as before |
-| E | Run from a root shell (no `sudo`, `XAUTHORITY` unset) | Same as A |
-| F | Set `XAUTHORITY=/nonexistent` and run | The desktop stays black and the player prints an `xrefresh` command; running that command as printed restores the desktop only if the path is valid |
+| C | During playback, run `sudo pkill -TERM wsfb-player` from another terminal (ssh / tmux), or start it as `(sleep 10; sudo pkill -TERM wsfb-player) &` beforehand | Same as A |
+| D | Without X, run on the text console (`ttyE0`) **without** `-f` and exit | No X-related message; console behaves as before |
+| E | Run from a root shell (no `sudo`, `XAUTHORITY` unset): `./wsfb-player -f ...` | Same as A |
+| F | `sudo env XAUTHORITY=/nonexistent ./wsfb-player -f ...` | The desktop stays black and the player prints an `xrefresh` command; running that command as printed restores the desktop only if the path is valid |
 
 A-C, E and F are performed under X. D is performed on a text console.
 
 ## 5. Regression checks
 
 - `Actual Speed` (FPS) printed at exit is not significantly different from the
-  `main` build. The framebuffer is copied only once at startup.
+  baseline build.
 - The player can be run twice in a row without errors.
 
 ## 6. Known limitations (not failures)
 
 - Corruption *during* playback (for example an Eye of MATE GIF repainting over
   the video) is not addressed here; it is tracked separately in `PLAN.md` section 6.
-- Behavior on the text console (D) has not been checked on hardware yet.
 
 ## 7. Result template
 

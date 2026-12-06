@@ -60,13 +60,25 @@ static void signal_handler(int sig) {
 }
 
 static int init_wsfb(WSFBContext *ws) {
-	ws->fd = open("/dev/ttyE0", O_RDWR);
-	if (ws->fd < 0) {
-		ws->fd = open("/dev/fb0", O_RDWR);
-	}
-	if (ws->fd < 0) {
-		perror("Failed to open /dev/ttyE0 or /dev/fb0");
-		return -1;
+	/* WSFB_DEV selects the display device explicitly (e.g. /dev/ttyE1) */
+	const char *dev = getenv("WSFB_DEV");
+
+	if (dev != NULL && *dev != '\0') {
+		ws->fd = open(dev, O_RDWR);
+		if (ws->fd < 0) {
+			fprintf(stderr, "Failed to open %s (WSFB_DEV): %s\n",
+			    dev, strerror(errno));
+			return -1;
+		}
+	} else {
+		ws->fd = open("/dev/ttyE0", O_RDWR);
+		if (ws->fd < 0) {
+			ws->fd = open("/dev/fb0", O_RDWR);
+		}
+		if (ws->fd < 0) {
+			perror("Failed to open /dev/ttyE0 or /dev/fb0");
+			return -1;
+		}
 	}
 
 	if (ioctl(ws->fd, WSDISPLAYIO_GINFO, &ws->fbinfo) < 0) {
@@ -288,13 +300,44 @@ static double get_time_sec(void) {
 }
 
 int main(int argc, char **argv) {
-	if (argc < 2) {
-		printf("Usage: %s <input_video_file> [pix_fmt (bgr0|rgb0|0rgb)]\n", argv[0]);
+	int argi = 1;
+	int force = 0;
+
+	if (argc > argi && strcmp(argv[argi], "-f") == 0) {
+		force = 1;
+		argi++;
+	}
+	if (argc <= argi) {
+		printf("Usage: %s [-f] <input_video_file> [pix_fmt (bgr0|rgb0|0rgb)]\n"
+		       "  -f  play even if an X server is running\n"
+		       "Environment: WSFB_DEV=<device> (default /dev/ttyE0, then /dev/fb0)\n",
+		       argv[0]);
 		return 1;
 	}
 
-	const char *input_file = argv[1];
-	const char *fmt_str = (argc >= 3) ? argv[2] : "default";
+	const char *input_file = argv[argi];
+	const char *fmt_str = (argc > argi + 1) ? argv[argi + 1] : "default";
+
+	/*
+	 * X and this player would write the same framebuffer at the same
+	 * time, corrupting the video whenever an X client repaints.
+	 */
+	long xpid = 0;
+	int xnum = find_x_display(&xpid);
+
+	if (xnum >= 0) {
+		if (!force) {
+			fprintf(stderr,
+			    "Error: an X server is running (display :%d, pid %ld) "
+			    "and shares the framebuffer.\n"
+			    "Video would be corrupted whenever X repaints. "
+			    "Run from a text console, or use -f to play anyway.\n",
+			    xnum, xpid);
+			return 1;
+		}
+		fprintf(stderr, "Warning: an X server is running (display :%d); "
+		    "the video may be corrupted by X.\n", xnum);
+	}
 
 	signal(SIGINT, signal_handler);
 	signal(SIGTERM, signal_handler);
