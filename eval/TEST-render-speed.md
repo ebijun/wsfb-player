@@ -295,3 +295,17 @@ commands as above (`WSFB_SCALER=1`, `WSFB_SWS_THREADS=1, 2, 4`) after
 - One thread went from 58 to 37 ms, two threads from 35.5 to 19.7 ms.
 - With 2 or 4 threads all 302 frames are shown (30 FPS, nothing dropped) for the
   scaled 1920x1080 picture, the same as the 1:1 case.
+
+### Result of the default settings (build `f3d931c`), RPi 3, 2026-12-06
+
+Run without any environment variable besides `WSFB_STATS=1`:
+
+```
+Render: own scaler (nn) threads 2
+Rendered Frames : 302 frames
+Dropped Frames  : 0 frames
+Convert         : 19.67 ms/frame
+```
+
+The own scaler with 2 threads is used by default and shows all 302 frames
+(1920x1080 output). The picture is correct. Not yet checked on the Wii U.
