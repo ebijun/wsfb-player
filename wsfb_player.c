@@ -30,6 +30,10 @@
 #include <sys/mman.h>
 #include <sys/endian.h>
 #include <time.h>
+#include <errno.h>
+#include <glob.h>
+#include <pwd.h>
+#include <sys/wait.h>
 
 #include <dev/wscons/wsconsio.h>
 
@@ -46,7 +50,6 @@ typedef struct {
 	size_t map_size;
 	struct wsdisplay_fbinfo fbinfo;
 	int stride;
-	uint8_t *saved;		/* framebuffer contents saved at startup */
 } WSFBContext;
 
 static WSFBContext g_ws = { .fd = -1 };
@@ -99,34 +102,103 @@ static int init_wsfb(WSFBContext *ws) {
 		return -1;
 	}
 
-	/*
-	 * Save the current screen contents so they can be restored on exit.
-	 * Other users of the display (e.g. X) do not know that the
-	 * framebuffer was overwritten and will not repaint it by themselves.
-	 */
-	ws->saved = malloc(ws->map_size);
-	if (ws->saved != NULL)
-		memcpy(ws->saved, ws->map, ws->map_size);
-
 	return 0;
+}
+
+/*
+ * X does not know that the framebuffer was written behind its back and
+ * only repaints damaged regions, so the desktop stays black after exit.
+ * Detect a running X server through its lock file (/tmp/.X<n>-lock) and
+ * ask it to repaint everything with xrefresh(1).
+ * Returns the display number, or -1 if no X server is running.
+ */
+static int find_x_display(void) {
+	glob_t g;
+	int found = -1;
+
+	if (glob("/tmp/.X*-lock", 0, NULL, &g) != 0)
+		return -1;
+	for (size_t i = 0; i < g.gl_pathc && found < 0; i++) {
+		int num = -1;
+		long pid = 0;
+		const char *base = strrchr(g.gl_pathv[i], '/');
+		FILE *fp;
+
+		if (base == NULL || sscanf(base, "/.X%d-lock", &num) != 1)
+			continue;
+		fp = fopen(g.gl_pathv[i], "r");
+		if (fp == NULL)
+			continue;
+		if (fscanf(fp, "%ld", &pid) == 1 && pid > 0 &&
+		    (kill((pid_t)pid, 0) == 0 || errno == EPERM))
+			found = num;
+		fclose(fp);
+	}
+	globfree(&g);
+	return found;
+}
+
+static void refresh_x(void) {
+	static const char *const cmds[] = {
+		"/usr/X11R7/bin/xrefresh", "/usr/pkg/bin/xrefresh",
+		"/usr/X11R6/bin/xrefresh", "/usr/bin/xrefresh", NULL
+	};
+	int num = find_x_display();
+	int status = 0;
+	pid_t pid;
+
+	if (num < 0)
+		return;
+
+	pid = fork();
+	if (pid < 0) {
+		perror("fork");
+	} else if (pid == 0) {
+		char disp[32];
+		const char *sudo_user = getenv("SUDO_USER");
+
+		if (getenv("DISPLAY") == NULL) {
+			snprintf(disp, sizeof(disp), ":%d", num);
+			setenv("DISPLAY", disp, 1);
+		}
+		/* root usually has no X authority; use the invoking user's */
+		if (getenv("XAUTHORITY") == NULL && sudo_user != NULL) {
+			struct passwd *pw = getpwnam(sudo_user);
+			char xa[1024];
+
+			if (pw != NULL && pw->pw_dir != NULL) {
+				snprintf(xa, sizeof(xa), "%s/.Xauthority",
+				    pw->pw_dir);
+				setenv("XAUTHORITY", xa, 1);
+			}
+		}
+		/* keep xrefresh quiet; failures are reported by the parent */
+		freopen("/dev/null", "w", stderr);
+		for (int i = 0; cmds[i] != NULL; i++)
+			execl(cmds[i], "xrefresh", (char *)NULL);
+		_exit(127);
+	} else {
+		if (waitpid(pid, &status, 0) == pid &&
+		    WIFEXITED(status) && WEXITSTATUS(status) == 0)
+			return;
+	}
+	fprintf(stderr, "X server is running (display :%d). "
+	    "Run `DISPLAY=:%d XAUTHORITY=~/.Xauthority xrefresh` "
+	    "to repaint the desktop.\n", num, num);
 }
 
 static void cleanup_wsfb(WSFBContext *ws) {
 	if (ws->map && ws->map != MAP_FAILED) {
-		if (ws->saved != NULL)
-			memcpy(ws->map, ws->saved, ws->map_size);
-		else
-			memset(ws->map, 0, ws->map_size);
+		memset(ws->map, 0, ws->map_size);
 		munmap(ws->map, ws->map_size);
 		ws->map = NULL;
 	}
-	free(ws->saved);
-	ws->saved = NULL;
 	if (ws->fd >= 0) {
 		int mode = WSDISPLAYIO_MODE_EMUL;
 		ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode);
 		close(ws->fd);
 		ws->fd = -1;
+		refresh_x();
 	}
 }
 
