@@ -113,6 +113,10 @@ Build `54ac56b`.
 - `Actual Speed`: 12.73 FPS for the letterboxed 4:3 clip (single run); the
   previous build, which stretched it, gave about 11.2 - 11.3 FPS.
   `Total Processed` for `short10.mp4` is 302 as before.
-- Not tested: `WSFB_STRETCH=1` (the output was not reported), Ctrl+C / `pkill`
-  and screen restore after exit with this build, a screen with the same aspect
-  ratio as the video, and the Wii U.
+- `WSFB_STRETCH=1` with `clip43.mp4`: OK, `Display: 1920x1280 at (0,0) on a
+  1920x1280 screen` (stretched to the whole screen as before), 11.09 FPS. This is
+  slower than the letterboxed run of the same clip (12.73 FPS, single runs)
+  because more pixels are converted.
+- Not tested: Ctrl+C / `pkill` and screen restore after exit with this build
+  (the output of the `pkill` runs was not reported), a screen with the same
+  aspect ratio as the video, and the Wii U.
