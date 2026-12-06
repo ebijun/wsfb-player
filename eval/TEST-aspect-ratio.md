@@ -96,3 +96,23 @@ Date / device / OS version / screen size:
 5 (WSFB_STRETCH=1):
 6:
 ```
+
+## 8. Results
+
+### Raspberry Pi 3 Model B (earmv7hf), screen 1920x1280 (stride 10240), 2026-12-06
+
+Build `54ac56b`.
+
+| Video | Aspect | `Display:` line | Result |
+|---|---|---|---|
+| `clip43.mp4` 640x480 | 4:3 | `1706x1280 at (107,0) on a 1920x1280 screen` | OK: not stretched, black bars at the sides are completely black |
+| `short10.mp4` 1280x720 | 16:9 | `1920x1080 at (0,100) on a 1920x1280 screen` | OK: bars above and below (reported together with the 4:3 clip: "bars are black and the picture is not stretched") |
+
+- Both rectangles match the calculation (4:3: `1280 * 4/3 = 1706.7`, 16:9:
+  `1920 * 9/16 = 1080`).
+- `Actual Speed`: 12.73 FPS for the letterboxed 4:3 clip (single run); the
+  previous build, which stretched it, gave about 11.2 - 11.3 FPS.
+  `Total Processed` for `short10.mp4` is 302 as before.
+- Not tested: `WSFB_STRETCH=1` (the output was not reported), Ctrl+C / `pkill`
+  and screen restore after exit with this build, a screen with the same aspect
+  ratio as the video, and the Wii U.
