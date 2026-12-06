@@ -173,17 +173,52 @@ static int find_x_authority(long xpid, char *buf, size_t len) {
 	return 0;
 }
 
-static void refresh_x(void) {
+static int env_int(const char *name, int def) {
+	const char *v = getenv(name);
+
+	return (v != NULL && *v != '\0') ? atoi(v) : def;
+}
+
+/* Run xrefresh(1) once; returns 0 on success. */
+static int run_xrefresh(int num, const char *xauth) {
 	static const char *const cmds[] = {
 		"/usr/X11R7/bin/xrefresh", "/usr/pkg/bin/xrefresh",
 		"/usr/X11R6/bin/xrefresh", "/usr/bin/xrefresh", NULL
 	};
+	int status = 0;
+	pid_t pid = fork();
+
+	if (pid < 0) {
+		perror("fork");
+		return -1;
+	}
+	if (pid == 0) {
+		char disp[32];
+
+		if (getenv("DISPLAY") == NULL) {
+			snprintf(disp, sizeof(disp), ":%d", num);
+			setenv("DISPLAY", disp, 1);
+		}
+		if (xauth != NULL)
+			setenv("XAUTHORITY", xauth, 1);
+		/* keep xrefresh quiet; failures are reported by the parent */
+		if (freopen("/dev/null", "w", stderr) == NULL)
+			_exit(126);
+		for (int i = 0; cmds[i] != NULL; i++)
+			execl(cmds[i], "xrefresh", (char *)NULL);
+		_exit(127);
+	}
+	if (waitpid(pid, &status, 0) != pid)
+		return -1;
+	return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -1;
+}
+
+static void refresh_x(void) {
 	long xpid = 0;
 	int num = find_x_display(&xpid);
 	char xauth[1024];
 	int have_auth = 0;
-	int status = 0;
-	pid_t pid;
+	int delay_ms, count, ok = 1;
 
 	if (num < 0)
 		return;
@@ -205,29 +240,26 @@ static void refresh_x(void) {
 		}
 	}
 
-	pid = fork();
-	if (pid < 0) {
-		perror("fork");
-	} else if (pid == 0) {
-		char disp[32];
+	/*
+	 * Give the display time to settle after leaving DUMBFB mode before
+	 * asking X to repaint.  Tunable for testing on slow hardware:
+	 *   WSFB_REFRESH_DELAY_MS (default 300), WSFB_REFRESH_COUNT (default 1)
+	 */
+	delay_ms = env_int("WSFB_REFRESH_DELAY_MS", 300);
+	count = env_int("WSFB_REFRESH_COUNT", 1);
+	if (count < 1)
+		count = 1;
 
-		if (getenv("DISPLAY") == NULL) {
-			snprintf(disp, sizeof(disp), ":%d", num);
-			setenv("DISPLAY", disp, 1);
+	for (int n = 0; n < count; n++) {
+		if (delay_ms > 0)
+			usleep((useconds_t)delay_ms * 1000);
+		if (run_xrefresh(num, have_auth ? xauth : NULL) != 0) {
+			ok = 0;
+			break;
 		}
-		if (have_auth)
-			setenv("XAUTHORITY", xauth, 1);
-		/* keep xrefresh quiet; failures are reported by the parent */
-		if (freopen("/dev/null", "w", stderr) == NULL)
-			_exit(126);
-		for (int i = 0; cmds[i] != NULL; i++)
-			execl(cmds[i], "xrefresh", (char *)NULL);
-		_exit(127);
-	} else {
-		if (waitpid(pid, &status, 0) == pid &&
-		    WIFEXITED(status) && WEXITSTATUS(status) == 0)
-			return;
 	}
+	if (ok)
+		return;
 	fprintf(stderr, "X server is running (display :%d) but the desktop "
 	    "could not be repainted automatically.\n"
 	    "Run: DISPLAY=:%d XAUTHORITY=%s xrefresh\n", num, num,

@@ -83,3 +83,16 @@ E:
 F:
 FPS: main = ?? / branch = ??
 ```
+
+## 8. If the desktop stays black although no message is printed
+
+`xrefresh` succeeded but the repaint did not take effect. The player waits
+before running it and the timing can be tuned without rebuilding:
+
+```sh
+WSFB_REFRESH_DELAY_MS=1000 ./wsfb-player /path/to/short.mp4   # default: 300
+WSFB_REFRESH_COUNT=2       ./wsfb-player /path/to/short.mp4   # default: 1
+```
+
+Record the smallest delay / count that restores the whole desktop in the
+result template.
