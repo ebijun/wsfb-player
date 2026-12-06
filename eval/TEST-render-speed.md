@@ -260,6 +260,17 @@ little blocky compared with the previous result, which is expected); `Convert`
 compared with 95 ms (swscale, 1 thread) and 57 ms (swscale, 2 threads); `Rendered`
 should approach 302.
 
-### Result
+### Result (build `ed926c5`), RPi 3, 2026-12-06
 
-(to be filled in)
+| scaler / threads | Convert (ms/frame) | Rendered | Dropped |
+|------------------|-------------------:|---------:|--------:|
+| swscale / 1      | 94.35              | 100      | 202     |
+| swscale / 2      | 56.81              | 174      | 128     |
+| own nn / 1       | 58.38              | 170      | 132     |
+| own nn / 2       | 35.54              | 266      | 36      |
+| own nn / 4       | 37.76              | 247      | 55      |
+
+- One thread of the own scaler is as fast as two swscale threads; two threads
+  give 35.5 ms and 266 of 302 frames (about 26 FPS).
+- 4 threads are again no better than 2.
+- Picture quality (colours, seams between bands): not yet reported.
