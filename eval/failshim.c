@@ -10,8 +10,9 @@
  * The libraries call these functions internally too, so a failure is only
  * armed after the point where wsfb-player starts calling them itself:
  *   ctx, params, scaler : after avformat_find_stream_info() returned
- *   packet, frame       : after the program's avcodec_open2() returned
- *                         (avformat_find_stream_info() also calls it
+ *   packet, frame       : after the program's sws_getContext() returned
+ *                         (avformat_find_stream_info() calls avcodec_open2()
+ *                         internally and libswscale calls av_frame_alloc()
  *                         internally; those calls do not count)
  * No FFmpeg headers are needed; the prototypes below are ABI compatible.
  */
@@ -23,7 +24,8 @@
 #include <string.h>
 
 static int armed_info;	/* avformat_find_stream_info() has returned */
-static int armed_open;	/* avcodec_open2() has returned */
+static int armed_open;	/* the program's avcodec_open2() has returned */
+static int armed_sws;	/* the program's sws_getContext() has returned */
 
 static int want(const char *what, int armed) {
 	const char *w = getenv("WSFB_FAIL");
@@ -76,15 +78,21 @@ void *sws_getContext(int sw, int sh, int sf, int dw, int dh, int df,
 	void *(*real)(int, int, int, int, int, int, int, void *, void *, const double *) =
 	    dlsym(RTLD_NEXT, "sws_getContext");
 
+	void *ret;
+
 	if (want("scaler", armed_info))
 		return NULL;
-	return real(sw, sh, sf, dw, dh, df, flags, sf_, df_, param);
+	ret = real(sw, sh, sf, dw, dh, df, flags, sf_, df_, param);
+	/* libswscale allocates frames internally; only later calls are the program's */
+	if (ret != NULL && armed_open)
+		armed_sws = 1;
+	return ret;
 }
 
 void *av_packet_alloc(void) {
 	void *(*real)(void) = dlsym(RTLD_NEXT, "av_packet_alloc");
 
-	if (want("packet", armed_open))
+	if (want("packet", armed_sws))
 		return NULL;
 	return real();
 }
@@ -92,7 +100,7 @@ void *av_packet_alloc(void) {
 void *av_frame_alloc(void) {
 	void *(*real)(void) = dlsym(RTLD_NEXT, "av_frame_alloc");
 
-	if (want("frame", armed_open))
+	if (want("frame", armed_sws))
 		return NULL;
 	return real();
 }

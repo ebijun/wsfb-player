@@ -136,9 +136,14 @@ Build `0613c18`, `short10.mp4`.
 makes it, so each error path can be exercised on purpose. FFmpeg's libraries
 call the same functions internally, so a failure is only armed after the
 program reaches its own calls (after `avformat_find_stream_info()` for `ctx`,
-`params`, `scaler`; after `avcodec_open2()` for `packet`, `frame`). The shim
+`params`, `scaler`; after the program's `sws_getContext()` for `packet`, `frame`;
+`avformat_find_stream_info()` calls `avcodec_open2()` and `libswscale` calls
+`av_frame_alloc()` internally, and those calls must not fail). The shim
 needs no FFmpeg headers. Its arming logic was checked on Linux with a mock
-library (the internal calls succeed, only the program's own call fails).
+library that makes the same internal calls (they succeed, only the program's
+own call fails). Two arming mistakes were found on the Raspberry Pi 3 and fixed
+(`d28d647`, and `packet` / `frame` armed too early because of the internal
+calls of `libswscale`).
 
 ### Build
 
