@@ -284,6 +284,14 @@ reloads its tables after every store. Same output as before. Run the same
 commands as above (`WSFB_SCALER=1`, `WSFB_SWS_THREADS=1, 2, 4`) after
 `git pull` and `make`, and compare `Convert` with 58 / 35.5 / 37.8 ms.
 
-### Result of the second version
+### Result of the second version (build `85d1a3f`), RPi 3, 2026-12-06
 
-(to be filled in)
+| own nn / threads | Convert (ms/frame) | Rendered | Dropped |
+|-----------------:|-------------------:|---------:|--------:|
+| 1                | 36.82              | 270      | 32      |
+| 2                | 19.72              | 302      | 0       |
+| 4                | 18.10              | 302      | 0       |
+
+- One thread went from 58 to 37 ms, two threads from 35.5 to 19.7 ms.
+- With 2 or 4 threads all 302 frames are shown (30 FPS, nothing dropped) for the
+  scaled 1920x1080 picture, the same as the 1:1 case.
