@@ -335,4 +335,7 @@ and the band split with scaling did not.
 
   The own scaler is about twice as fast as swscale, shows all 150 frames, and the
   picture is correct: colours right, no seams between the bands.
-- Not checked yet on the Wii U: aspect ratio, restoring after Ctrl-C, X running.
+- Aspect ratio (`s43.mp4`, 640x480): `Display: 960x720 at (160,0)` on the 1280x720
+  screen, 150 frames shown, 0 dropped. The picture is not stretched, centred, and the
+  side bars are pure black. `WSFB_STRETCH=1` gives `Display: 1280x720 at (0,0)`.
+- Not checked yet on the Wii U: restoring after Ctrl-C, X running.
