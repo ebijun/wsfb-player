@@ -13,7 +13,7 @@ the numbers say which one helps:
 | Environment variable | Effect |
 |---|---|
 | `WSFB_STATS=1` | At the end print the average `Convert` (`sws_scale`) and `Copy` time per rendered frame |
-| `WSFB_BACKBUF=1` | Convert into a malloc'ed (cacheable) back buffer, then copy the finished frame to the framebuffer (`memcpy`, one block if the rows are contiguous) |
+| `WSFB_BACKBUF=1` | *(removed again: no gain, see section 6)* Convert into a malloc'ed back buffer, then copy to the framebuffer |
 | `WSFB_NOSCALE=1` | Show the video 1:1, centered, without scaling when it fits the screen (1280x720 instead of 1920x1080 here: 2.25 times fewer pixels). The sample aspect ratio is ignored in this mode |
 
 A line `Render: ...` shows the mode in use.
@@ -100,3 +100,56 @@ Conclusions:
   appears only without scaling: `swscale` has no accelerated conversion for
   this format pair on this build; the 1:1 path is still fast enough (18 ms).
 - `WSFB_BACKBUF` is therefore removed again (no benefit).
+
+## 7. Scaler threads (`WSFB_SWS_THREADS`)
+
+Section 6 shows the cost is the CPU scaling in `swscale`. libswscale can split a
+frame into horizontal slices and run them in several threads (the `threads`
+option of its context, FFmpeg 5 and later). `WSFB_SWS_THREADS=<n>` uses it
+(default `1` = unchanged behaviour, `0` = one thread per CPU). The context is then
+created with `sws_alloc_context()` + options + `sws_init_context()` instead of
+`sws_getContext()`; if that fails the player prints
+`Warning: threaded scaler (<n> threads) is not available, using one thread` and
+continues with one thread. The `Render:` line shows the thread count.
+
+### Measure (scaled, 1920x1080 output, the slow case)
+
+```sh
+cd /path/to/wsfb-player
+git fetch origin && git checkout perf/render-speed && git pull origin perf/render-speed
+make clean && make
+V=/home/jun/short10.mp4
+sudo -v
+run() {
+  echo "== $*"
+  sudo env WSFB_STATS=1 "$@" ./wsfb-player "$V" | egrep 'Render|Display|Rendered|Dropped|Total Elapsed|Convert|Warning'
+}
+run WSFB_SWS_THREADS=1
+run WSFB_SWS_THREADS=2
+run WSFB_SWS_THREADS=3
+run WSFB_SWS_THREADS=4
+run WSFB_SWS_THREADS=0
+```
+
+Look at:
+
+- `Convert` per rendered frame (95 ms with one thread): does it fall with more
+  threads, and where does it stop falling? The decoder threads (5) share the 4
+  cores, so 2 or 3 scaler threads may be better than 4.
+- `Rendered` / `Dropped` / `Total Elapsed`: more frames rendered is the goal; all
+  302 would be a full 30 FPS.
+- The warning line: if present, `swscale` rejected the threaded setup.
+- The picture: correct colours, no stripes or seams where the slices meet.
+
+### Result template
+
+```
+Date / device / OS version:
+SWS_THREADS=1: Convert=  Rendered=  Dropped=  Elapsed=
+SWS_THREADS=2:
+SWS_THREADS=3:
+SWS_THREADS=4:
+SWS_THREADS=0:
+Warning printed:       yes / no
+Picture OK (no seams): yes / no
+```

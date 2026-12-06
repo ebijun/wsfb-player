@@ -41,6 +41,7 @@
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/opt.h>
 
 static volatile sig_atomic_t g_quit = 0;
 
@@ -357,6 +358,36 @@ static void fit_rect(int fbw, int fbh, int vw, int vh, int sar_num, int sar_den,
 	*dy = (fbh - *dh) / 2;
 }
 
+/*
+ * Create the scaler.  With threads > 1 libswscale splits the work into
+ * horizontal slices run by that many threads (0 = one per CPU); this needs
+ * the context to be configured through its options before it is initialized.
+ * If that fails, fall back to a plain single-threaded scaler.
+ */
+static struct SwsContext *create_scaler(int sw, int sh, enum AVPixelFormat sf,
+					int dw, int dh, enum AVPixelFormat df, int threads) {
+	if (threads != 1) {
+		struct SwsContext *c = sws_alloc_context();
+
+		if (c != NULL) {
+			av_opt_set_int(c, "srcw", sw, 0);
+			av_opt_set_int(c, "srch", sh, 0);
+			av_opt_set_int(c, "src_format", sf, 0);
+			av_opt_set_int(c, "dstw", dw, 0);
+			av_opt_set_int(c, "dsth", dh, 0);
+			av_opt_set_int(c, "dst_format", df, 0);
+			av_opt_set_int(c, "sws_flags", SWS_POINT, 0);
+			av_opt_set_int(c, "threads", threads, 0);
+			if (sws_init_context(c, NULL, NULL) >= 0)
+				return c;
+			sws_freeContext(c);
+		}
+		fprintf(stderr, "Warning: threaded scaler (%d threads) is not available, "
+		    "using one thread\n", threads);
+	}
+	return sws_getContext(sw, sh, sf, dw, dh, df, SWS_POINT, NULL, NULL, NULL);
+}
+
 typedef struct {
 	struct SwsContext *sws_ctx;
 	uint8_t *dst_data[4];
@@ -371,17 +402,8 @@ typedef struct {
 	double late_threshold;		/* seconds a frame may be late before it is dropped */
 	int max_consecutive_drops;	/* 0 disables dropping */
 	int consecutive_drops;
-	/*
-	 * Optional back buffer: convert into cacheable system memory and copy
-	 * the finished frame into the (probably uncached) framebuffer.
-	 */
-	uint8_t *back;
-	int back_stride;
-	uint8_t *fb_dst;	/* top left corner of the picture in the framebuffer */
-	int fb_stride;
-	int dst_w, dst_h;
-	/* time spent per stage, for WSFB_STATS=1 */
-	double t_convert, t_copy;
+	/* time spent in sws_scale(), for WSFB_STATS=1 */
+	double t_convert;
 } PlayState;
 
 /*
@@ -441,24 +463,7 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 			  frame->linesize, 0, ps->src_height,
 			  ps->dst_data, ps->dst_linesize);
 
-		double t1 = get_time_sec();
-
-		if (ps->back != NULL) {
-			size_t row = (size_t)ps->dst_w * 4;
-
-			if ((size_t)ps->fb_stride == row && ps->back_stride == (int)row) {
-				memcpy(ps->fb_dst, ps->back, row * (size_t)ps->dst_h);
-			} else {
-				for (int y = 0; y < ps->dst_h; y++)
-					memcpy(ps->fb_dst + (size_t)y * ps->fb_stride,
-					       ps->back + (size_t)y * ps->back_stride, row);
-			}
-		}
-
-		double t2 = get_time_sec();
-
-		ps->t_convert += t1 - t0;
-		ps->t_copy += t2 - t1;
+		ps->t_convert += get_time_sec() - t0;
 		ps->rendered_frames++;
 	}
 	return -1;
@@ -559,7 +564,6 @@ int main(int argc, char **argv) {
 	struct SwsContext *sws_ctx = NULL;
 	AVPacket *pkt = NULL;
 	AVFrame *frame = NULL;
-	uint8_t *back_buf = NULL;
 	int exit_code = 1;
 
 	codec_ctx = avcodec_alloc_context3(codec);
@@ -647,10 +651,14 @@ int main(int argc, char **argv) {
 		memset(g_ws.map, 0, g_ws.map_size);
 	}
 
-	sws_ctx = sws_getContext(
+	/*
+	 * WSFB_SWS_THREADS: threads for the scaling / colour conversion
+	 * (default 1, 0 = one per CPU).  The conversion is the main cost on
+	 * slow boards.
+	 */
+	sws_ctx = create_scaler(
 		codecpar->width, codecpar->height, codec_ctx->pix_fmt,
-		dst_w, dst_h, dst_pix_fmt,
-		SWS_POINT, NULL, NULL, NULL
+		dst_w, dst_h, dst_pix_fmt, env_int("WSFB_SWS_THREADS", 1)
 	);
 	if (sws_ctx == NULL) {
 		fprintf(stderr, "Error: Could not create the scaler "
@@ -679,32 +687,14 @@ int main(int argc, char **argv) {
 		.late_threshold = env_int("WSFB_LATE_MS", 66) / 1000.0,
 		.max_consecutive_drops = env_int("WSFB_MAX_DROP", 3),
 	};
-	ps.dst_w = dst_w;
-	ps.dst_h = dst_h;
-	ps.fb_dst = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
-	ps.fb_stride = g_ws.stride;
-	if (env_int("WSFB_BACKBUF", 0) != 0) {
-		/* convert in cacheable memory, then copy the frame to the framebuffer */
-		ps.back_stride = dst_w * 4;
-		back_buf = malloc((size_t)ps.back_stride * (size_t)dst_h);
-		if (back_buf == NULL) {
-			fprintf(stderr, "Error: Out of memory\n");
-			goto out;
-		}
-		ps.back = back_buf;
-		ps.dst_data[0] = back_buf;
-		ps.dst_linesize[0] = ps.back_stride;
-	} else {
-		ps.dst_data[0] = ps.fb_dst;
-		ps.dst_linesize[0] = ps.fb_stride;
-	}
+	ps.dst_data[0] = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
+	ps.dst_linesize[0] = g_ws.stride;
 
 	ps.start_time = get_time_sec();
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
-	printf("Render: %s%s\n",
-	       env_int("WSFB_BACKBUF", 0) != 0 ? "back buffer + copy" : "straight into the framebuffer",
+	printf("Render: swscale threads %d%s\n", env_int("WSFB_SWS_THREADS", 1),
 	       (env_int("WSFB_NOSCALE", 0) != 0 && dst_w == codecpar->width) ? ", no scaling (1:1)" : "");
 	printf("Display: %dx%d at (%d,%d) on a %ux%u screen\n",
 	       dst_w, dst_h, dst_x, dst_y,
@@ -759,17 +749,13 @@ int main(int argc, char **argv) {
 		printf("Actual Speed    : %.2f FPS\n", rendered_frames / total_elapsed);
 	}
 	if (env_int("WSFB_STATS", 0) != 0 && rendered_frames > 0) {
-		printf("Convert         : %.2f ms/frame (sws_scale%s)\n",
-		       ps.t_convert * 1000.0 / rendered_frames,
-		       ps.back ? " into the back buffer" : " straight into the framebuffer");
-		printf("Copy            : %.2f ms/frame\n",
-		       ps.t_copy * 1000.0 / rendered_frames);
+		printf("Convert         : %.2f ms/frame (sws_scale)\n",
+		       ps.t_convert * 1000.0 / rendered_frames);
 	}
 
 	exit_code = 0;
 
 out:
-	free(back_buf);
 	sws_freeContext(sws_ctx);
 	av_frame_free(&frame);
 	av_packet_free(&pkt);
