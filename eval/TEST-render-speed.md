@@ -309,3 +309,22 @@ Convert         : 19.67 ms/frame
 
 The own scaler with 2 threads is used by default and shows all 302 frames
 (1920x1080 output). The picture is correct. Not yet checked on the Wii U.
+
+## 9. Wii U (big-endian, 1280x720 screen, `short10.mp4` 1280x720), 2026-12-06
+
+Build `22ca042`. The screen is as large as the video, so the picture is shown 1:1
+(`Display: 1280x720 at (0,0)`): the colour conversion ran, the horizontal expansion
+and the band split with scaling did not.
+
+| scaler / threads | Convert (ms/frame) | Rendered | Dropped |
+|------------------|-------------------:|---------:|--------:|
+| own nn / 2       | 11.37              | 300      | 2       |
+| swscale / 1      | 14.29              | 300      | 2       |
+| own nn / 1       | 16.19              | 300      | 2       |
+
+- 30 FPS is kept with every setting (the 2 dropped frames are the same everywhere).
+- **Colours are correct** with the own scaler on the big-endian machine.
+- `No accelerated colorspace conversion found from yuv420p to argb` is printed even
+  with the own scaler, because the unused swscale contexts are still created. Harmless.
+- Not checked yet on the Wii U: the scaled path (a video smaller than the screen),
+  aspect ratio, restoring after Ctrl-C, X running.
