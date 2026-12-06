@@ -153,3 +153,29 @@ SWS_THREADS=0:
 Warning printed:       yes / no
 Picture OK (no seams): yes / no
 ```
+
+### Result of the first try (build `854f1b0`, `sws_scale()`), RPi 3, 2026-12-06
+
+| `WSFB_SWS_THREADS` | Convert | Rendered | Dropped | Elapsed |
+|---|---|---|---|---|
+| 1 | 95.55 ms | 101 | 201 | 10.22 s |
+| 2 | 96.51 ms | 99 | 203 | 10.18 s |
+| 3 | 93.10 ms | 102 | 200 | 10.19 s |
+| 4 | 92.18 ms | 108 | 194 | 10.17 s |
+| 0 (auto) | 92.35 ms | 104 | 198 | 10.19 s |
+
+No warning and a correct picture, but **no speed-up**: the threaded context was
+created, yet `sws_scale()` did not use the threads (presumably libswscale's slice
+threading only works through `sws_scale_frame()`).
+
+### Second try: `sws_scale_frame()`
+
+When `WSFB_SWS_THREADS` is not 1 the player now calls
+`sws_scale_frame(ctx, dst_frame, frame)`, where `dst_frame` is an `AVFrame` that
+describes the picture area of the framebuffer (`data[0]`, `linesize[0]`,
+format, size; it owns no memory). With 1 thread `sws_scale()` is used as before.
+Run the same five commands again; the picture must stay correct and `Convert`
+should fall if the threads are used. If `Convert` still stays at about 95 ms the
+option does not help and the next step would be a scaler of our own (one
+`SwsContext` per horizontal band of the picture, run in worker threads), or the
+1:1 mode (`WSFB_NOSCALE=1`, 18 ms, all frames shown).

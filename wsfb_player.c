@@ -402,6 +402,12 @@ typedef struct {
 	double late_threshold;		/* seconds a frame may be late before it is dropped */
 	int max_consecutive_drops;	/* 0 disables dropping */
 	int consecutive_drops;
+	/*
+	 * libswscale's slice threading only works through sws_scale_frame():
+	 * when set, this frame describes the picture area of the framebuffer
+	 * (it does not own the memory) and is used as the destination.
+	 */
+	AVFrame *dst_frame;
 	/* time spent in sws_scale(), for WSFB_STATS=1 */
 	double t_convert;
 } PlayState;
@@ -459,9 +465,12 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 
 		double t0 = get_time_sec();
 
-		sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
-			  frame->linesize, 0, ps->src_height,
-			  ps->dst_data, ps->dst_linesize);
+		if (ps->dst_frame != NULL)
+			sws_scale_frame(ps->sws_ctx, ps->dst_frame, frame);
+		else
+			sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
+				  frame->linesize, 0, ps->src_height,
+				  ps->dst_data, ps->dst_linesize);
 
 		ps->t_convert += get_time_sec() - t0;
 		ps->rendered_frames++;
@@ -564,6 +573,7 @@ int main(int argc, char **argv) {
 	struct SwsContext *sws_ctx = NULL;
 	AVPacket *pkt = NULL;
 	AVFrame *frame = NULL;
+	AVFrame *dst_frame = NULL;
 	int exit_code = 1;
 
 	codec_ctx = avcodec_alloc_context3(codec);
@@ -690,6 +700,20 @@ int main(int argc, char **argv) {
 	ps.dst_data[0] = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
 	ps.dst_linesize[0] = g_ws.stride;
 
+	if (env_int("WSFB_SWS_THREADS", 1) != 1) {
+		dst_frame = av_frame_alloc();
+		if (dst_frame == NULL) {
+			fprintf(stderr, "Error: Out of memory\n");
+			goto out;
+		}
+		dst_frame->format = dst_pix_fmt;
+		dst_frame->width = dst_w;
+		dst_frame->height = dst_h;
+		dst_frame->data[0] = ps.dst_data[0];
+		dst_frame->linesize[0] = ps.dst_linesize[0];
+		ps.dst_frame = dst_frame;
+	}
+
 	ps.start_time = get_time_sec();
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
@@ -756,6 +780,7 @@ int main(int argc, char **argv) {
 	exit_code = 0;
 
 out:
+	av_frame_free(&dst_frame);	/* does not free the framebuffer: no buffer reference */
 	sws_freeContext(sws_ctx);
 	av_frame_free(&frame);
 	av_packet_free(&pkt);
