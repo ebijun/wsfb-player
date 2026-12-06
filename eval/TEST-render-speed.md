@@ -338,4 +338,6 @@ and the band split with scaling did not.
 - Aspect ratio (`s43.mp4`, 640x480): `Display: 960x720 at (160,0)` on the 1280x720
   screen, 150 frames shown, 0 dropped. The picture is not stretched, centred, and the
   side bars are pure black. `WSFB_STRETCH=1` gives `Display: 1280x720 at (0,0)`.
-- Not checked yet on the Wii U: restoring after Ctrl-C, X running.
+- Ctrl-C during playback: the player exits, the text console comes back, keyboard input
+  works and the player can be started again. No problem.
+- Not checked yet on the Wii U: X running.
