@@ -238,18 +238,8 @@ static int run_xrefresh(int num, const char *xauth) {
 		/* keep xrefresh quiet; failures are reported by the parent */
 		if (freopen("/dev/null", "w", stderr) == NULL)
 			_exit(126);
-		/*
-		 * A plain xrefresh only exposes the windows, and X then redraws
-		 * what the clients send, so stale video can stay where nothing
-		 * is repainted.  With -black X first paints the whole screen
-		 * itself.  WSFB_REFRESH_SOLID=0 selects the plain form.
-		 */
-		for (int i = 0; cmds[i] != NULL; i++) {
-			if (env_int("WSFB_REFRESH_SOLID", 1) != 0)
-				execl(cmds[i], "xrefresh", "-black", (char *)NULL);
-			else
-				execl(cmds[i], "xrefresh", (char *)NULL);
-		}
+		for (int i = 0; cmds[i] != NULL; i++)
+			execl(cmds[i], "xrefresh", (char *)NULL);
 		_exit(127);
 	}
 	if (waitpid(pid, &status, 0) != pid)
@@ -287,8 +277,7 @@ static void refresh_x(void) {
 	/*
 	 * Give the display time to settle after leaving DUMBFB mode before
 	 * asking X to repaint.  Tunable for testing on slow hardware:
-	 *   WSFB_REFRESH_DELAY_MS (default 300), WSFB_REFRESH_COUNT (default 1),
-	 *   WSFB_REFRESH_SOLID (default 1)
+	 *   WSFB_REFRESH_DELAY_MS (default 300), WSFB_REFRESH_COUNT (default 1)
 	 */
 	delay_ms = env_int("WSFB_REFRESH_DELAY_MS", 300);
 	count = env_int("WSFB_REFRESH_COUNT", 1);

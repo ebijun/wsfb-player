@@ -140,23 +140,14 @@ and the mouse pointer area were repainted after `-f` playback of `short10.mp4`.
 
 Neither the delay nor the count decides the result: it varies from run to run.
 
-Change: `xrefresh -black` is run instead of a plain `xrefresh` (`WSFB_REFRESH_SOLID=0`
-restores the plain form). The idea is that with a solid window X itself paints the
-whole screen, so no stale video can stay where the clients do not repaint; the
-clients then repaint over the black. This is a hypothesis, not yet confirmed.
+Tried: `xrefresh -black` (X paints the whole screen itself). It made no difference
+(5 runs: 2 complete, 3 partial; the plain form: also 2 complete, 3 partial), so the
+change was removed again.
 
-### Test (Wii U, X / MATE running)
+Cause (found by testing): the window manager's **compositing**. With
+`gsettings set org.mate.Marco.general compositing-manager false` all 5 runs repainted
+the whole desktop. With a compositor the repaint is done only for damaged parts, so
+`xrefresh` (and the exposure it causes) does not always reach the whole screen.
 
-Run each form 5 times; after each run write down whether the desktop came back
-completely, partly, or not at all, and whether a black screen was visible for long:
-
-```sh
-for i in 1 2 3 4 5; do sudo ./wsfb-player -f /home/jun/short10.mp4 >/dev/null 2>&1; echo "run $i done"; sleep 5; done
-for i in 1 2 3 4 5; do sudo env WSFB_REFRESH_SOLID=0 ./wsfb-player -f /home/jun/short10.mp4 >/dev/null 2>&1; echo "plain run $i done"; sleep 5; done
-```
-
-Expected: the first loop (`-black`) gives a complete desktop all 5 times.
-
-### Result
-
-(to be filled in)
+Workaround: turn the compositor off, or run `DISPLAY=:0 XAUTHORITY=... xrefresh` after
+the player exits (documented in `README.md`).
