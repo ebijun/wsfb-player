@@ -73,3 +73,30 @@ run 3 (NOSCALE):          Convert=  Copy=  Rendered=  Elapsed=
 run 4 (BACKBUF+NOSCALE):  Convert=  Copy=  Rendered=  Elapsed=
 Picture OK in all modes:
 ```
+
+## 6. Results (Raspberry Pi 3 Model B, earmv7hf, 1920x1280 screen, `short10.mp4` 1280x720, 2026-12-06)
+
+Build `bfb35da`, default frame dropping, threads auto. The picture was correct
+in all four modes.
+
+| Mode | Output | Convert | Copy | Rendered | Dropped | Elapsed |
+|---|---|---|---|---|---|---|
+| default (straight into the framebuffer) | 1920x1080 | 94.78 ms | 0.01 ms | 99 | 203 | 10.14 s |
+| `WSFB_BACKBUF=1` | 1920x1080 | 85.48 ms | 8.68 ms | 101 | 201 | 10.15 s |
+| `WSFB_NOSCALE=1` | 1280x720 | 18.38 ms | 0.00 ms | 302 | 0 | 10.09 s |
+| `WSFB_BACKBUF=1 WSFB_NOSCALE=1` | 1280x720 | 16.26 ms | 4.21 ms | 301 | 1 | 10.09 s |
+
+Conclusions:
+
+- **The framebuffer memory is not the bottleneck.** The back buffer does not
+  help: `Convert + Copy` is 94.2 ms against 94.8 ms (scaled) and 20.5 ms against
+  18.4 ms (1:1). Copying 8.3 MB takes 8.7 ms (about 950 MB/s), which is fast.
+- **The cost is `swscale`'s scaling.** 1280x720 (0.92 Mpixel) converts in 18 ms
+  while 1920x1080 (2.07 Mpixel, 2.25 times as many pixels) needs 95 ms, more than
+  5 times as long.
+- `WSFB_NOSCALE=1` plays all 302 frames without dropping any (full 30 FPS), at
+  the price of a smaller, centered picture.
+- The warning `No accelerated colorspace conversion found from yuv420p to bgra`
+  appears only without scaling: `swscale` has no accelerated conversion for
+  this format pair on this build; the 1:1 path is still fast enough (18 ms).
+- `WSFB_BACKBUF` is therefore removed again (no benefit).
