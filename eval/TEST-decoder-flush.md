@@ -29,10 +29,11 @@ sudo -v
 
 ## 2. Expected frame count
 
-Count the video frames of the file, if `ffprobe` is available:
+Count the video frames of the file, if `ffprobe` is available (with pkgsrc
+FFmpeg 7 the commands are named `ffmpeg7` / `ffprobe7`):
 
 ```sh
-ffprobe -v error -count_frames -select_streams v:0 \
+ffprobe7 -v error -count_frames -select_streams v:0 \
   -show_entries stream=nb_read_frames -of csv=p=0 "$V"
 ```
 
@@ -120,8 +121,8 @@ reorder buffer) and each extra frame thread lost one more.
 
 - OK: the count no longer depends on the thread count, so all frames in the
   decoder are shown at the end. (The expected value 300 in section 3 was a wrong
-  guess: `short10.mp4` cut with `-t 10 -c copy` has 302 frames. Confirm with the
-  `ffprobe` command in section 2 if it is available.)
+  guess: `short10.mp4` cut with `-t 10 -c copy` has 302 frames, confirmed with
+  `ffprobe7 -count_frames` (the pkgsrc command is `ffprobe7`): 302.)
 - Interrupted playback: `pkill -TERM` after 5 s on the full video ended after
   4.84 s (`Total Processed: 89 frames`), no extra wait. OK.
 - Not tested: regression checks (section 5) other than the above, and other
