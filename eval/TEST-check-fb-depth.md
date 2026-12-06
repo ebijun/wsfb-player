@@ -71,3 +71,12 @@ Date / device / OS version:
 2: OK / NG
 3: OK / NG / not tested (device, reported depth and stride)
 ```
+
+## 5. Results (Wii U, 2026-12-06)
+
+Build: branch `fix/check-fb-depth` at `6965015`.
+
+| # | Result |
+|---|---|
+| 2 | OK: on the text console (32 bpp) the video played and exited normally, no "Unsupported framebuffer" message. The `-f` run under X was not repeated. |
+| 3 | Not tested: no non-32bpp display was available. Only the condition was checked, on Linux (table in section 3). |
