@@ -41,7 +41,7 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
 
 Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verified on hardware).
 
-- [ ] **`-mfpu=neon` may still be applied on aarch64** (`Makefile`):
+- [x] **`-mfpu=neon` may still be applied on aarch64** (`Makefile`) (fixed in branch `fix/neon-detection`; confirmed on RPi aarch64 / earmv7hf / earmv6hf, see `eval/TEST-neon-detection.md`):
   - On NetBSD, `uname -m` returns the *machine* (`evbarm`) even on aarch64 boards; the CPU architecture (`aarch64`, `earmv7hf`, `earmv6hf`) is reported by `uname -p`.
   - Because the condition matches `evbarm`, `-mfpu=neon` is likely still added on aarch64 (and also on ARMv6 / RPi1, which has no NEON).
   - Suggested fix: use `uname -p` and add the flag only for `earmv7hf`.

@@ -4,11 +4,17 @@ SRCS = wsfb_player.c
 PREFIX ?= /usr/pkg
 CFLAGS ?= -O2
 
-# NetBSD bsd.sys.mk / BSD make 向けのアーキテクチャ判定
-MACHINE_ARCH != uname -m
+# CPU アーキテクチャ判定。
+# `uname -m` は MACHINE (aarch64 でも earmv7hf でも "evbarm") を返すため使えない。
+# CPU アーキテクチャ (MACHINE_ARCH) は `uname -p` で得られる:
+#   aarch64 / earmv7hf / earmv6hf / powerpc / amd64 ...
+# 上書きも可能: make WSFB_ARCH=earmv7hf
+WSFB_ARCH != uname -p
 
-# 32-bit ARM 向けのみ -mfpu=neon を追加 (aarch64 は標準で NEON を含むため不要)
-.if ${MACHINE_ARCH} == "evbarm" || ${MACHINE_ARCH} == "earmv7hf" || ${MACHINE_ARCH} == "earmv6hf"
+# NEON を持つ 32-bit ARMv7 (Raspberry Pi 2 など) のみ -mfpu=neon を追加する。
+#  - aarch64 は標準で NEON を含み、-mfpu オプション自体が存在しない
+#  - earmv6hf (Raspberry Pi 1 / Zero) の ARM1176 は NEON を持たない
+.if ${WSFB_ARCH} == "earmv7hf" || ${WSFB_ARCH} == "earmv7hfeb"
 CFLAGS += -mfpu=neon
 .endif
 
