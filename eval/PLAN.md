@@ -27,7 +27,7 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
   - Allow CLI selection of destination pixel formats (`rgb0`, `bgr0`, `0rgb`) to resolve screen corruption on non-standard framebuffers.
 - [ ] **Audio Support**: Implement `/dev/audio` (or `/dev/sound0`) PCM output using `libswresample` with Audio-Master-Clock A/V synchronization.
 - [ ] **Endianness Verification**: Verify Big-Endian color output (`AV_PIX_FMT_0RGB`) on PowerPC architectures (e.g., Nintendo Wii U).
-- [ ] **Speed up color conversion and framebuffer output (the next bottleneck)**:
+- [x] **Speed up color conversion and framebuffer output**:
   - With frame threading the Raspberry Pi 3 (4 cores) reaches only about 9.7 FPS for 1280x720 although the stream is 30 FPS (`eval/TEST-threading.md`), and 4 or 5 decoder threads give the same result.
   - Measured indirectly (`eval/TEST-frame-drop.md` section 6): on the RPi 3 converting and writing one 1920x1080 frame costs about 88 ms on the main thread, against about 2 ms for the decode wait, so the displayed rate is limited to about 11 FPS.
   - Measured (`eval/TEST-render-speed.md` section 6, RPi 3): the framebuffer is not the bottleneck (a cacheable back buffer plus copy gives no gain; copying 8.3 MB takes 8.7 ms). The cost is `swscale`'s scaling: 1280x720 converts in 18 ms (all 302 frames shown, 30 FPS, option `WSFB_NOSCALE=1`), while the 1.5x upscale to 1920x1080 needs 95 ms.
