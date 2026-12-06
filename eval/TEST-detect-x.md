@@ -118,7 +118,16 @@ Date / device / OS version:
 ## 9. Results (Wii U, 2026-12-06)
 
 Build: branch `fix/detect-x-and-device` at `50acda2`.
-Steps 1-6 have **not** been run on hardware yet.
+
+| # | Result |
+|---|---|
+| 1 | OK: with MATE running, the player printed `an X server is running (display :0, pid ...)` and exited with `exit=1`; nothing was drawn |
+| 2 | OK: usage text shows `[-f]` and `WSFB_DEV` |
+| 3 | OK: warning printed, played about 10 s, desktop fully repainted after exit. With an animated GIF in Eye of MATE the video **was corrupted** (known limitation of `-f`) |
+| 4 | OK: `-f <file> bgr0` plays normally |
+| 5 | OK: on the text console without X there was no refusal or warning; played and exited normally |
+| 6 | OK: `WSFB_DEV=/dev/nonexistent` printed `Failed to open /dev/nonexistent (WSFB_DEV): No such file or directory` and exited with `exit=1`; `WSFB_DEV=/dev/ttyE0` behaved the same as without it |
+| 7 | NG (see below): another screen does not avoid the corruption |
 
 ### Step 7: writing to another screen (`WSFB_DEV=/dev/ttyE1`)
 
