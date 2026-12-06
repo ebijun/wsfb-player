@@ -274,3 +274,16 @@ should approach 302.
   give 35.5 ms and 266 of 302 frames (about 26 FPS).
 - 4 threads are again no better than 2.
 - Picture quality: correct. A red wavy line seen on the right side was a loose HDMI connection of the display, not a software problem.
+
+### Second version of the own scaler (expand in cached memory, then copy)
+
+Changes: an expanded destination row is built in cached memory and copied to the
+framebuffer with `memcpy()` (rows that share a source row are copied again from
+that buffer; the framebuffer is never read), and the conversion loop no longer
+reloads its tables after every store. Same output as before. Run the same
+commands as above (`WSFB_SCALER=1`, `WSFB_SWS_THREADS=1, 2, 4`) after
+`git pull` and `make`, and compare `Convert` with 58 / 35.5 / 37.8 ms.
+
+### Result of the second version
+
+(to be filled in)
