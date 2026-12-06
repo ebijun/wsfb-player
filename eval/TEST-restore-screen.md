@@ -124,3 +124,39 @@ FPS: about 12.2-12.9 FPS, same as the baseline build (12.3 FPS).
 2. Running `xrefresh` by hand after the player exited restored the whole desktop.
 3. Running `xrefresh` automatically right after leaving DUMBFB mode exited successfully but the desktop stayed black.
 4. Waiting 300 ms before `xrefresh` fixed it. Shorter delays have not been tried.
+
+## 10. Intermittent partial repaint on the Wii U (2026-12-06)
+
+With the earlier default (`xrefresh`, once, 300 ms after leaving DUMBFB mode) the
+desktop came back completely in the tests of section 9, but later only the MATE menu
+and the mouse pointer area were repainted after `-f` playback of `short10.mp4`.
+
+| setting | result |
+|---|---|
+| default (1 time, 300 ms) | partial (once), full (once) |
+| `WSFB_REFRESH_DELAY_MS=1000` | partial |
+| `WSFB_REFRESH_COUNT=2` | full |
+| `WSFB_REFRESH_COUNT=3` | full (first run), partial (second run) |
+
+Neither the delay nor the count decides the result: it varies from run to run.
+
+Change: `xrefresh -black` is run instead of a plain `xrefresh` (`WSFB_REFRESH_SOLID=0`
+restores the plain form). The idea is that with a solid window X itself paints the
+whole screen, so no stale video can stay where the clients do not repaint; the
+clients then repaint over the black. This is a hypothesis, not yet confirmed.
+
+### Test (Wii U, X / MATE running)
+
+Run each form 5 times; after each run write down whether the desktop came back
+completely, partly, or not at all, and whether a black screen was visible for long:
+
+```sh
+for i in 1 2 3 4 5; do sudo ./wsfb-player -f /home/jun/short10.mp4 >/dev/null 2>&1; echo "run $i done"; sleep 5; done
+for i in 1 2 3 4 5; do sudo env WSFB_REFRESH_SOLID=0 ./wsfb-player -f /home/jun/short10.mp4 >/dev/null 2>&1; echo "plain run $i done"; sleep 5; done
+```
+
+Expected: the first loop (`-black`) gives a complete desktop all 5 times.
+
+### Result
+
+(to be filled in)

@@ -48,7 +48,7 @@ WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
   and the video gets corrupted whenever an X client repaints. Run it from a
   text console, or use `-f` to play anyway.
 - When it exits while X is running, the player runs `xrefresh` so that the
-  desktop is repainted (`WSFB_REFRESH_DELAY_MS`, `WSFB_REFRESH_COUNT` tune this).
+  desktop is repainted (`WSFB_REFRESH_DELAY_MS`, `WSFB_REFRESH_COUNT` tune this; `WSFB_REFRESH_SOLID=0` runs a plain `xrefresh` instead of `xrefresh -black`).
 - The video keeps its aspect ratio (the sample aspect ratio of the stream is taken
   into account): it is scaled to fit the screen and centered, with black bars.
   `WSFB_STRETCH=1` stretches it to the whole screen instead.
