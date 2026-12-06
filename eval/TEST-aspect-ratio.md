@@ -117,6 +117,8 @@ Build `54ac56b`.
   1920x1280 screen` (stretched to the whole screen as before), 11.09 FPS. This is
   slower than the letterboxed run of the same clip (12.73 FPS, single runs)
   because more pixels are converted.
-- Not tested: Ctrl+C / `pkill` and screen restore after exit with this build
-  (the output of the `pkill` runs was not reported), a screen with the same
-  aspect ratio as the video, and the Wii U.
+- Interrupted playback: `pkill -TERM` after 5 s ended after 4.83 s
+  (`Total Processed: 119 frames`), letterboxed 1706x1280 output. OK.
+- Not tested: Ctrl+C, whether the console / desktop was restored after the
+  interrupted run (not reported), a screen with the same aspect ratio as the
+  video, and the Wii U.
