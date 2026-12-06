@@ -36,6 +36,21 @@ Run with root privileges (required for framebuffer device access):
 
 ```
 
+### Options and environment
+
+```bash
+./wsfb-player [-f] /path/to/video.mp4 [pixel_format]
+WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
+```
+
+- If an X server is running (detected via `/tmp/.X<n>-lock`), `wsfb-player`
+  refuses to start because X and the player would write the same framebuffer
+  and the video gets corrupted whenever an X client repaints. Run it from a
+  text console, or use `-f` to play anyway.
+- When it exits while X is running, the player runs `xrefresh` so that the
+  desktop is repainted (`WSFB_REFRESH_DELAY_MS`, `WSFB_REFRESH_COUNT` tune this).
+- `WSFB_DEV` selects the display device (default: `/dev/ttyE0`, then `/dev/fb0`).
+
 ### Pixel Format Option (for amd64 / x86 framebuffers)
 
 If screen distortion or incorrect colors occur (e.g., on `amd64` GPUs), specify the pixel format explicitly:
