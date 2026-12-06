@@ -196,3 +196,25 @@ packet:
 frame:
 none:    normal playback
 ```
+
+## 8. Results with `failshim` (Raspberry Pi 3 Model B, earmv7hf, 2026-12-06)
+
+| `WSFB_FAIL` | Build | Result |
+|---|---|---|
+| `ctx` | `d28d647` | OK: `[failshim] failing ctx`, `Error: Could not allocate codec context` |
+| `params` | `d28d647` | OK: `Error: Could not copy codec parameters` |
+| `scaler` | `d28d647` | OK: `Error: Could not create the scaler (1280x720, pixel format 0 -> 1920x1080)` |
+| `packet` | `d28d647` | OK: `Error: Out of memory` |
+| `frame` | `3341097` | OK: one `[failshim] failing frame`, `Error: Out of memory`, `exit=1`, screen restored |
+
+- Two arming mistakes in the shim were found and fixed along the way
+  (`d28d647`: internal `avcodec_open2()` of libavformat; `3341097`: internal
+  `av_frame_alloc()` of libswscale). With the final shim all five paths were
+  reached from `wsfb-player` itself.
+- No crash in any of the runs; the screen was restored after the `frame` run
+  (reported as "the screen is back to normal").
+- Not checked: the exit status of `ctx`, `params`, `scaler` and `packet`
+  individually (only `frame` printed `exit=1`; the other runs were piped
+  through `tail`), the screen after each of those runs, and normal playback
+  with the final build `3341097` (normal playback was OK with `0613c18`; the
+  later commits only change files under `eval/`).
