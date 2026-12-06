@@ -144,7 +144,8 @@ Tried: `xrefresh -black` (X paints the whole screen itself). It made no differen
 (5 runs: 2 complete, 3 partial; the plain form: also 2 complete, 3 partial), so the
 change was removed again.
 
-Cause (found by testing): the window manager's **compositing**. With
+Cause (found by testing): the window manager's **compositing**
+(`gsettings get org.mate.Marco.general compositing-manager` was `true`). With
 `gsettings set org.mate.Marco.general compositing-manager false` all 5 runs repainted
 the whole desktop. With a compositor the repaint is done only for damaged parts, so
 `xrefresh` (and the exposure it causes) does not always reach the whole screen.
