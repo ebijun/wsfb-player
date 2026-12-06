@@ -326,5 +326,13 @@ and the band split with scaling did not.
 - **Colours are correct** with the own scaler on the big-endian machine.
 - `No accelerated colorspace conversion found from yuv420p to argb` is printed even
   with the own scaler, because the unused swscale contexts are still created. Harmless.
-- Not checked yet on the Wii U: the scaled path (a video smaller than the screen),
-  aspect ratio, restoring after Ctrl-C, X running.
+- Scaled path (`small.mp4`, 640x360 shown at 1280x720, `Display: 1280x720 at (0,0)`):
+
+  | scaler / threads | Convert (ms/frame) | Rendered | Dropped |
+  |------------------|-------------------:|---------:|--------:|
+  | own nn / 2       | 9.62               | 150      | 0       |
+  | swscale / 1      | 20.84              | 150      | 0       |
+
+  The own scaler is about twice as fast as swscale, shows all 150 frames, and the
+  picture is correct: colours right, no seams between the bands.
+- Not checked yet on the Wii U: aspect ratio, restoring after Ctrl-C, X running.
