@@ -41,6 +41,9 @@
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/opt.h>
+
+#include "nn_scale.h"
 
 static volatile sig_atomic_t g_quit = 0;
 
@@ -357,11 +360,47 @@ static void fit_rect(int fbw, int fbh, int vw, int vh, int sar_num, int sar_den,
 	*dy = (fbh - *dh) / 2;
 }
 
+/* the framebuffer is not ours: the buffer reference must not free it */
+static void keep_buffer(void *opaque, uint8_t *data) {
+	(void)opaque;
+	(void)data;
+}
+
+/*
+ * Create the scaler.  With threads > 1 libswscale splits the work into
+ * horizontal slices run by that many threads (0 = one per CPU); this needs
+ * the context to be configured through its options before it is initialized.
+ * If that fails, fall back to a plain single-threaded scaler.
+ */
+static struct SwsContext *create_scaler(int sw, int sh, enum AVPixelFormat sf,
+					int dw, int dh, enum AVPixelFormat df, int threads) {
+	if (threads != 1) {
+		struct SwsContext *c = sws_alloc_context();
+
+		if (c != NULL) {
+			av_opt_set_int(c, "srcw", sw, 0);
+			av_opt_set_int(c, "srch", sh, 0);
+			av_opt_set_int(c, "src_format", sf, 0);
+			av_opt_set_int(c, "dstw", dw, 0);
+			av_opt_set_int(c, "dsth", dh, 0);
+			av_opt_set_int(c, "dst_format", df, 0);
+			av_opt_set_int(c, "sws_flags", SWS_POINT, 0);
+			av_opt_set_int(c, "threads", threads, 0);
+			if (sws_init_context(c, NULL, NULL) >= 0)
+				return c;
+			sws_freeContext(c);
+		}
+		fprintf(stderr, "Warning: threaded scaler (%d threads) is not available, "
+		    "using one thread\n", threads);
+	}
+	return sws_getContext(sw, sh, sf, dw, dh, df, SWS_POINT, NULL, NULL, NULL);
+}
+
 typedef struct {
 	struct SwsContext *sws_ctx;
 	uint8_t *dst_data[4];
 	int dst_linesize[4];
-	int src_height;
+	int src_width, src_height;
 	double frame_delay;
 	double start_time;
 	int rendered_frames;
@@ -371,6 +410,19 @@ typedef struct {
 	double late_threshold;		/* seconds a frame may be late before it is dropped */
 	int max_consecutive_drops;	/* 0 disables dropping */
 	int consecutive_drops;
+	/*
+	 * libswscale's slice threading only works through sws_scale_frame():
+	 * when set, this frame describes the picture area of the framebuffer
+	 * (it does not own the memory) and is used as the destination.
+	 */
+	AVFrame *dst_frame;
+	/*
+	 * WSFB_SCALER=1 (default): own nearest-neighbour scaler, used for YUV420P
+	 * frames in limited range; other frames still go through libswscale.
+	 */
+	NNScaler *nn;
+	/* time spent in sws_scale(), for WSFB_STATS=1 */
+	double t_convert;
 } PlayState;
 
 /*
@@ -424,10 +476,28 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 		}
 		ps->consecutive_drops = 0;
 
-		sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
-			  frame->linesize, 0, ps->src_height,
-			  ps->dst_data, ps->dst_linesize);
+		double t0 = get_time_sec();
 
+		if (ps->nn != NULL && frame->format == AV_PIX_FMT_YUV420P &&
+		    frame->color_range != AVCOL_RANGE_JPEG &&
+		    frame->width == ps->src_width && frame->height == ps->src_height)
+			nn_scale(ps->nn, (const uint8_t * const *)frame->data,
+				 frame->linesize, ps->dst_data[0], ps->dst_linesize[0]);
+		else if (ps->dst_frame != NULL) {
+			int sret = sws_scale_frame(ps->sws_ctx, ps->dst_frame, frame);
+
+			if (sret < 0) {
+				/* do not fail silently: report once, then use sws_scale() */
+				fprintf(stderr, "Warning: sws_scale_frame() failed (%d), "
+				    "using sws_scale()\n", sret);
+				ps->dst_frame = NULL;
+			}
+		} else
+			sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
+				  frame->linesize, 0, ps->src_height,
+				  ps->dst_data, ps->dst_linesize);
+
+		ps->t_convert += get_time_sec() - t0;
 		ps->rendered_frames++;
 	}
 	return -1;
@@ -528,6 +598,8 @@ int main(int argc, char **argv) {
 	struct SwsContext *sws_ctx = NULL;
 	AVPacket *pkt = NULL;
 	AVFrame *frame = NULL;
+	AVFrame *dst_frame = NULL;
+	NNScaler *nn = NULL;
 	int exit_code = 1;
 
 	codec_ctx = avcodec_alloc_context3(codec);
@@ -596,19 +668,33 @@ int main(int argc, char **argv) {
 	int dst_x = 0, dst_y = 0;
 
 	if (env_int("WSFB_STRETCH", 0) == 0) {
-		fit_rect(g_ws.fbinfo.width, g_ws.fbinfo.height,
-		    codecpar->width, codecpar->height,
-		    codecpar->sample_aspect_ratio.num,
-		    codecpar->sample_aspect_ratio.den,
-		    &dst_w, &dst_h, &dst_x, &dst_y);
+		if (env_int("WSFB_NOSCALE", 0) != 0 &&
+		    (unsigned)codecpar->width <= g_ws.fbinfo.width &&
+		    (unsigned)codecpar->height <= g_ws.fbinfo.height) {
+			/* 1:1, centered: no scaling, far fewer pixels to convert */
+			dst_w = codecpar->width;
+			dst_h = codecpar->height;
+			dst_x = (int)(g_ws.fbinfo.width - dst_w) / 2;
+			dst_y = (int)(g_ws.fbinfo.height - dst_h) / 2;
+		} else {
+			fit_rect(g_ws.fbinfo.width, g_ws.fbinfo.height,
+			    codecpar->width, codecpar->height,
+			    codecpar->sample_aspect_ratio.num,
+			    codecpar->sample_aspect_ratio.den,
+			    &dst_w, &dst_h, &dst_x, &dst_y);
+		}
 		/* the bars are never written by sws_scale(): clear them once */
 		memset(g_ws.map, 0, g_ws.map_size);
 	}
 
-	sws_ctx = sws_getContext(
+	/*
+	 * WSFB_SWS_THREADS: threads for the scaling / colour conversion
+	 * (default 2, 0 = one per CPU), used by the own scaler and by
+	 * libswscale.  The conversion is the main cost on slow boards.
+	 */
+	sws_ctx = create_scaler(
 		codecpar->width, codecpar->height, codec_ctx->pix_fmt,
-		dst_w, dst_h, dst_pix_fmt,
-		SWS_POINT, NULL, NULL, NULL
+		dst_w, dst_h, dst_pix_fmt, env_int("WSFB_SWS_THREADS", 2)
 	);
 	if (sws_ctx == NULL) {
 		fprintf(stderr, "Error: Could not create the scaler "
@@ -627,6 +713,7 @@ int main(int argc, char **argv) {
 
 	PlayState ps = {
 		.sws_ctx = sws_ctx,
+		.src_width = codecpar->width,
 		.src_height = codecpar->height,
 		.frame_delay = frame_delay,
 		/*
@@ -640,10 +727,55 @@ int main(int argc, char **argv) {
 	ps.dst_data[0] = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
 	ps.dst_linesize[0] = g_ws.stride;
 
+	if (env_int("WSFB_SWS_THREADS", 2) != 1) {
+		dst_frame = av_frame_alloc();
+		if (dst_frame == NULL) {
+			fprintf(stderr, "Error: Out of memory\n");
+			goto out;
+		}
+		dst_frame->format = dst_pix_fmt;
+		dst_frame->width = dst_w;
+		dst_frame->height = dst_h;
+		dst_frame->data[0] = ps.dst_data[0];
+		dst_frame->linesize[0] = ps.dst_linesize[0];
+		/*
+		 * sws_scale_frame() allocates its own buffer when the frame has no
+		 * buffer reference, ignoring data[0]: wrap the picture area of the
+		 * framebuffer in a reference that does not free it.
+		 */
+		dst_frame->buf[0] = av_buffer_create(ps.dst_data[0],
+		    (size_t)(dst_h - 1) * (size_t)g_ws.stride + (size_t)dst_w * 4,
+		    keep_buffer, NULL, 0);
+		if (dst_frame->buf[0] == NULL) {
+			fprintf(stderr, "Error: Out of memory\n");
+			goto out;
+		}
+		ps.dst_frame = dst_frame;
+	}
+
+	if (env_int("WSFB_SCALER", 1) != 0) {
+		int ro = 0, go = 1, bo = 2;		/* byte positions in memory */
+
+		if (dst_pix_fmt == AV_PIX_FMT_0RGB) {
+			ro = 1; go = 2; bo = 3;
+		} else if (dst_pix_fmt == AV_PIX_FMT_BGR0) {
+			ro = 2; go = 1; bo = 0;
+		}
+		nn = nn_create(codecpar->width, codecpar->height, dst_w, dst_h,
+		    ro, go, bo, env_int("WSFB_SWS_THREADS", 2));
+		ps.nn = nn;
+		if (nn == NULL)
+			fprintf(stderr, "Warning: nearest-neighbour scaler is not "
+			    "available, using libswscale\n");
+	}
+
 	ps.start_time = get_time_sec();
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
+	printf("Render: %s threads %d%s\n", ps.nn != NULL ? "own scaler (nn)" : "swscale",
+	       env_int("WSFB_SWS_THREADS", 2),
+	       (env_int("WSFB_NOSCALE", 0) != 0 && dst_w == codecpar->width) ? ", no scaling (1:1)" : "");
 	printf("Display: %dx%d at (%d,%d) on a %ux%u screen\n",
 	       dst_w, dst_h, dst_x, dst_y,
 	       (unsigned)g_ws.fbinfo.width, (unsigned)g_ws.fbinfo.height);
@@ -696,10 +828,16 @@ int main(int argc, char **argv) {
 	if (total_elapsed > 0) {
 		printf("Actual Speed    : %.2f FPS\n", rendered_frames / total_elapsed);
 	}
+	if (env_int("WSFB_STATS", 0) != 0 && rendered_frames > 0) {
+		printf("Convert         : %.2f ms/frame (sws_scale)\n",
+		       ps.t_convert * 1000.0 / rendered_frames);
+	}
 
 	exit_code = 0;
 
 out:
+	nn_free(nn);
+	av_frame_free(&dst_frame);	/* does not free the framebuffer: no buffer reference */
 	sws_freeContext(sws_ctx);
 	av_frame_free(&frame);
 	av_packet_free(&pkt);

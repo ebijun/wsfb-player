@@ -52,6 +52,13 @@ WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
 - The video keeps its aspect ratio (the sample aspect ratio of the stream is taken
   into account): it is scaled to fit the screen and centered, with black bars.
   `WSFB_STRETCH=1` stretches it to the whole screen instead.
+- Scaling and colour conversion use an own nearest-neighbour scaler (YUV420P,
+  split into bands over 2 threads), which on a Raspberry Pi 3 shows a 1280x720
+  video on a 1920x1080 area at the full 30 FPS. `WSFB_SWS_THREADS=<n>` sets the
+  number of threads (`0` = one per CPU; use `1` on a single-core machine) and
+  `WSFB_SCALER=0` uses libswscale instead (smoother picture, but about 5 times
+  slower). Other pixel formats and full-range video always use libswscale.
+  `WSFB_NOSCALE=1` shows the video 1:1 without scaling.
 - `WSFB_DEV` selects the display device (default: `/dev/ttyE0`, then `/dev/fb0`).
   It is **not** a workaround for X: on the Wii U, writing to another wscons screen
   (e.g. `/dev/ttyE1`) while X runs on `ttyE0` still corrupts the video and may leave
