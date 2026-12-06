@@ -179,3 +179,31 @@ should fall if the threads are used. If `Convert` still stays at about 95 ms the
 option does not help and the next step would be a scaler of our own (one
 `SwsContext` per horizontal band of the picture, run in worker threads), or the
 1:1 mode (`WSFB_NOSCALE=1`, 18 ms, all frames shown).
+
+### Result of the second try (build `4b9bb3a`): invalid, nothing was drawn
+
+| `WSFB_SWS_THREADS` | Convert | Rendered | Dropped | Elapsed |
+|---|---|---|---|---|
+| 1 | 94.83 ms | 100 | 202 | 10.18 s |
+| 2 | 42.49 ms | 234 | 68 | 10.17 s |
+| 4 | 40.19 ms | 234 | 68 | 10.10 s |
+
+With 2 and 4 threads the numbers looked much better **but the screen stayed
+black**: nothing was written to the framebuffer, so these times are not valid.
+`sws_scale_frame()` allocates its own buffer when the destination frame has no
+buffer reference (`buf[0]`), and ignores `data[0]`; the converted picture went to
+that internal buffer. The return value was not checked either, so a failure would
+have gone unnoticed. Always check the picture, not only the numbers.
+
+### Third try: wrap the framebuffer in a buffer reference
+
+The picture area of the framebuffer is now wrapped with `av_buffer_create()`
+(with a free function that does nothing) and set as `dst_frame->buf[0]`, so that
+`sws_scale_frame()` writes into it. The return value is checked: on failure
+`Warning: sws_scale_frame() failed (<code>), using sws_scale()` is printed once and
+`sws_scale()` is used from then on. Run the commands of the first try again
+(`WSFB_SWS_THREADS=1, 2, 4`) and check:
+
+- **the picture is on the screen** (not black), colours correct, no seams;
+- `Convert` against the 95 ms of one thread;
+- no `Warning: sws_scale_frame() failed` line.

@@ -358,6 +358,12 @@ static void fit_rect(int fbw, int fbh, int vw, int vh, int sar_num, int sar_den,
 	*dy = (fbh - *dh) / 2;
 }
 
+/* the framebuffer is not ours: the buffer reference must not free it */
+static void keep_buffer(void *opaque, uint8_t *data) {
+	(void)opaque;
+	(void)data;
+}
+
 /*
  * Create the scaler.  With threads > 1 libswscale splits the work into
  * horizontal slices run by that many threads (0 = one per CPU); this needs
@@ -465,9 +471,16 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 
 		double t0 = get_time_sec();
 
-		if (ps->dst_frame != NULL)
-			sws_scale_frame(ps->sws_ctx, ps->dst_frame, frame);
-		else
+		if (ps->dst_frame != NULL) {
+			int sret = sws_scale_frame(ps->sws_ctx, ps->dst_frame, frame);
+
+			if (sret < 0) {
+				/* do not fail silently: report once, then use sws_scale() */
+				fprintf(stderr, "Warning: sws_scale_frame() failed (%d), "
+				    "using sws_scale()\n", sret);
+				ps->dst_frame = NULL;
+			}
+		} else
 			sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
 				  frame->linesize, 0, ps->src_height,
 				  ps->dst_data, ps->dst_linesize);
@@ -711,6 +724,18 @@ int main(int argc, char **argv) {
 		dst_frame->height = dst_h;
 		dst_frame->data[0] = ps.dst_data[0];
 		dst_frame->linesize[0] = ps.dst_linesize[0];
+		/*
+		 * sws_scale_frame() allocates its own buffer when the frame has no
+		 * buffer reference, ignoring data[0]: wrap the picture area of the
+		 * framebuffer in a reference that does not free it.
+		 */
+		dst_frame->buf[0] = av_buffer_create(ps.dst_data[0],
+		    (size_t)(dst_h - 1) * (size_t)g_ws.stride + (size_t)dst_w * 4,
+		    keep_buffer, NULL, 0);
+		if (dst_frame->buf[0] == NULL) {
+			fprintf(stderr, "Error: Out of memory\n");
+			goto out;
+		}
 		ps.dst_frame = dst_frame;
 	}
 
