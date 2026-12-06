@@ -97,6 +97,25 @@ static int init_wsfb(WSFBContext *ws) {
 		ws->stride = ws->fbinfo.width * bytes_per_pixel;
 	}
 
+	/*
+	 * Frames are always converted to a 4 byte/pixel format (BGR0, RGB0
+	 * or 0RGB) and written with the framebuffer stride.  On any other
+	 * depth, or if a line is too short for 4 bytes/pixel, sws_scale()
+	 * would write past the end of the mapped framebuffer.  Check this
+	 * before touching the display mode.
+	 */
+	if (ws->fbinfo.depth != 32 ||
+	    (long)ws->stride < (long)ws->fbinfo.width * 4) {
+		fprintf(stderr,
+		    "Unsupported framebuffer: %ux%u, depth %u bpp, stride %d "
+		    "bytes (only 32 bpp is supported)\n",
+		    (unsigned)ws->fbinfo.width, (unsigned)ws->fbinfo.height,
+		    (unsigned)ws->fbinfo.depth, ws->stride);
+		close(ws->fd);
+		ws->fd = -1;
+		return -1;
+	}
+
 	int mode = WSDISPLAYIO_MODE_DUMBFB;
 	if (ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode) < 0) {
 		perror("ioctl WSDISPLAYIO_SMODE failed");

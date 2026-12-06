@@ -45,7 +45,7 @@ Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verifie
   - On NetBSD, `uname -m` returns the *machine* (`evbarm`) even on aarch64 boards; the CPU architecture (`aarch64`, `earmv7hf`, `earmv6hf`) is reported by `uname -p`.
   - Because the condition matches `evbarm`, `-mfpu=neon` is likely still added on aarch64 (and also on ARMv6 / RPi1, which has no NEON).
   - Suggested fix: use `uname -p` and add the flag only for `earmv7hf`.
-- [ ] **Buffer overrun on non-32bpp framebuffers** (`wsfb_player.c`, `sws_getContext`):
+- [x] **Buffer overrun on non-32bpp framebuffers** (`wsfb_player.c`, `sws_getContext`) (fixed in branch `fix/check-fb-depth`: the player now exits with an error unless depth is 32 bpp and stride >= width * 4; verified on Wii U (32 bpp) for no regression, rejection of other depths not tested on hardware, see `eval/TEST-check-fb-depth.md`):
   - The destination format is always 32bpp (`BGR0` / `RGB0` / `0RGB`), but `stride` and `map_size` are derived from the actual framebuffer depth.
   - On 16bpp (or 8bpp) displays, `sws_scale` writes past the end of the mmap'd region.
   - Suggested fix: reject `fbinfo.depth != 32`, or add `RGB565` output for 16bpp.
