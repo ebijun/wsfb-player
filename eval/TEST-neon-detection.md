@@ -67,3 +67,30 @@ uname -m = ?   uname -p = ?
 ```
 
 Only the machines you have need to be tested; record the others as "not tested".
+
+## 6. Results (2026-12-06)
+
+`CFLAGS` is shown as printed by `make -V CFLAGS` (`${DBG}` comes from `sys.mk`).
+
+| Device | `uname -m` | `uname -p` | `main` (old) | `fix/neon-detection` (new) | `cc -mfpu=neon` |
+|---|---|---|---|---|---|
+| Raspberry Pi (aarch64) | `evbarm` | `aarch64` | `${DBG} -mfpu=neon` | `${DBG}` | **error**: `unrecognized command-line option '-mfpu=neon'` |
+| Raspberry Pi 2 (earmv7hf) | `evbarm` | `earmv7hf` | `${DBG} -mfpu=neon` | `${DBG} -mfpu=neon` | OK |
+| Raspberry Pi 1 / Zero (earmv6hf) | `evbarm` | `earmv6hf` | `-O2 -mfpu=neon` * | `-O2` * | OK (compiles; NEON does not exist on the CPU) |
+
+\* earmv6hf: the Makefile could not be downloaded with `ftp`, so a copy of the
+detection lines (`old.mk` / `new.mk`, see section 3 logic) was evaluated
+instead of the real `Makefile`.
+
+Confirmed:
+
+- `uname -m` returns `evbarm` on all three, so the old Makefile added
+  `-mfpu=neon` on aarch64 (where the compiler rejects it, i.e. the build
+  failed) and on earmv6hf (no NEON unit).
+- The new detection with `uname -p` adds the flag only on earmv7hf.
+
+Not tested:
+
+- A full `make` on aarch64 / earmv6hf / earmv7hf (no clone of the repository
+  on those devices), and the Wii U (powerpc) build and playback. On powerpc
+  the result is unchanged: neither the old nor the new condition matches.
