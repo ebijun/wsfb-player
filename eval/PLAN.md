@@ -61,7 +61,7 @@ Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verifie
 - [x] **No decoder flush at EOF** (fixed in branch `fix/decoder-flush`; verified on RPi 3: the frame count is now 302 for 1, 2 and 4 threads, before 300 / 299 / 297, see `eval/TEST-decoder-flush.md`):
   - After `av_read_frame()` returns EOF, `avcodec_send_packet(codec_ctx, NULL)` is never sent, so frames buffered in the decoder (more with frame threading) are lost.
   - Also, a packet rejected with `AVERROR(EAGAIN)` is discarded instead of being resent.
-- [ ] **Aspect ratio is not preserved**:
+- [x] **Aspect ratio is not preserved** (fixed in branch `fix/keep-aspect`: scaled to fit, centered, black bars, sample aspect ratio considered, `WSFB_STRETCH=1` for the old behavior; verified on RPi 3 with 4:3 and 16:9 videos on a 1920x1280 screen, see `eval/TEST-aspect-ratio.md`):
   - Video is stretched to the full framebuffer size. Letterboxing (scale to fit + centering offset into `g_ws.map`) would also reduce `swscale` work.
 - [ ] **Missing error checks**:
   - The return values of `sws_getContext`, `avcodec_alloc_context3`, `av_packet_alloc`, and `av_frame_alloc` are not checked for `NULL`.

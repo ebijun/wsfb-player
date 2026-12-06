@@ -318,6 +318,45 @@ static double get_time_sec(void) {
 	return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+/*
+ * Fit a video of vw x vh pixels (sample aspect ratio sar_num:sar_den) into
+ * a framebuffer of fbw x fbh pixels keeping the display aspect ratio.
+ * The result is centered; the rest of the screen is left for black bars.
+ */
+static void fit_rect(int fbw, int fbh, int vw, int vh, int sar_num, int sar_den,
+		     int *dw, int *dh, int *dx, int *dy) {
+	/*
+	 * The display aspect ratio is W:H = (vw * sar_num) : (vh * sar_den).
+	 * Keep it as a fraction to avoid rounding errors.
+	 */
+	int64_t W = vw, H = vh;
+
+	if (sar_num > 0 && sar_den > 0) {
+		W = (int64_t)vw * sar_num;
+		H = (int64_t)vh * sar_den;
+	}
+	if (W < 1)
+		W = 1;
+	if (H < 1)
+		H = 1;
+
+	if ((int64_t)fbw * H <= (int64_t)fbh * W) {
+		/* limited by the width */
+		*dw = fbw;
+		*dh = (int)((int64_t)fbw * H / W);
+	} else {
+		/* limited by the height */
+		*dh = fbh;
+		*dw = (int)((int64_t)fbh * W / H);
+	}
+	if (*dw < 1) *dw = 1;
+	if (*dh < 1) *dh = 1;
+	if (*dw > fbw) *dw = fbw;
+	if (*dh > fbh) *dh = fbh;
+	*dx = (fbw - *dw) / 2;
+	*dy = (fbh - *dh) / 2;
+}
+
 typedef struct {
 	struct SwsContext *sws_ctx;
 	uint8_t *dst_data[4];
@@ -512,9 +551,27 @@ int main(int argc, char **argv) {
 #endif
 	}
 
+	/*
+	 * Keep the aspect ratio: scale to fit and center the picture, with
+	 * black bars around it.  WSFB_STRETCH=1 restores the old behavior of
+	 * stretching the video to the whole screen.
+	 */
+	int dst_w = g_ws.fbinfo.width, dst_h = g_ws.fbinfo.height;
+	int dst_x = 0, dst_y = 0;
+
+	if (env_int("WSFB_STRETCH", 0) == 0) {
+		fit_rect(g_ws.fbinfo.width, g_ws.fbinfo.height,
+		    codecpar->width, codecpar->height,
+		    codecpar->sample_aspect_ratio.num,
+		    codecpar->sample_aspect_ratio.den,
+		    &dst_w, &dst_h, &dst_x, &dst_y);
+		/* the bars are never written by sws_scale(): clear them once */
+		memset(g_ws.map, 0, g_ws.map_size);
+	}
+
 	struct SwsContext *sws_ctx = sws_getContext(
 		codecpar->width, codecpar->height, codec_ctx->pix_fmt,
-		g_ws.fbinfo.width, g_ws.fbinfo.height, dst_pix_fmt,
+		dst_w, dst_h, dst_pix_fmt,
 		SWS_POINT, NULL, NULL, NULL
 	);
 
@@ -526,13 +583,16 @@ int main(int argc, char **argv) {
 		.src_height = codecpar->height,
 		.frame_delay = frame_delay,
 	};
-	ps.dst_data[0] = g_ws.map;
+	ps.dst_data[0] = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
 	ps.dst_linesize[0] = g_ws.stride;
 
 	ps.start_time = get_time_sec();
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
+	printf("Display: %dx%d at (%d,%d) on a %ux%u screen\n",
+	       dst_w, dst_h, dst_x, dst_y,
+	       (unsigned)g_ws.fbinfo.width, (unsigned)g_ws.fbinfo.height);
 	printf("Decoder threads: %d (%s)\n", codec_ctx->thread_count,
 	       (codec_ctx->active_thread_type == (FF_THREAD_FRAME | FF_THREAD_SLICE)) ? "frame+slice" :
 	       (codec_ctx->active_thread_type & FF_THREAD_FRAME) ? "frame" :

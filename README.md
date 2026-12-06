@@ -49,6 +49,9 @@ WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
   text console, or use `-f` to play anyway.
 - When it exits while X is running, the player runs `xrefresh` so that the
   desktop is repainted (`WSFB_REFRESH_DELAY_MS`, `WSFB_REFRESH_COUNT` tune this).
+- The video keeps its aspect ratio (the sample aspect ratio of the stream is taken
+  into account): it is scaled to fit the screen and centered, with black bars.
+  `WSFB_STRETCH=1` stretches it to the whole screen instead.
 - `WSFB_DEV` selects the display device (default: `/dev/ttyE0`, then `/dev/fb0`).
   It is **not** a workaround for X: on the Wii U, writing to another wscons screen
   (e.g. `/dev/ttyE1`) while X runs on `ttyE0` still corrupts the video and may leave
