@@ -65,7 +65,7 @@ Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verifie
   - Video is stretched to the full framebuffer size. Letterboxing (scale to fit + centering offset into `g_ws.map`) would also reduce `swscale` work.
 - [x] **Missing error checks** (fixed in branch `fix/null-checks`: all five calls are checked and cleaned up through one `out:` label; all five failure paths were forced with `eval/failshim.c` on an RPi 3 and exit with an error message without crashing; `ulimit -v` cannot reach them because under address space exhaustion NetBSD's libc (jemalloc) crashes in an FFmpeg frame worker thread, outside `wsfb-player`; see `eval/TEST-null-checks.md`):
   - The return values of `sws_getContext`, `avcodec_alloc_context3`, `av_packet_alloc`, and `av_frame_alloc` are not checked for `NULL`.
-- [ ] **Frame skipping is capped at 50%**:
+- [ ] **Frame skipping is capped at 50%** (implemented in branch `fix/frame-drop`: a late frame is dropped at most `WSFB_MAX_DROP` times in a row (default 3) instead of only the even frames; pending measurement on hardware, see `eval/TEST-frame-drop.md`):
   - Only even-numbered frames can be dropped (`processed_frames % 2 == 0`), so at most half of the frames are skipped; the RESULTS.md runs hit exactly this cap (150 / 300).
   - The `usleep` check runs before the drop decision; consider deciding drop first and skipping `sws_scale` for any late frame (possibly with a lateness threshold rather than parity).
 
