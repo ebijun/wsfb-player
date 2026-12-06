@@ -50,7 +50,9 @@ done
 Expected:
 
 - `Total Processed` is the same for every thread count and equals the frame
-  count of the file (dropped frames are included in `Total Processed`).
+  count of the file (dropped frames are included in `Total Processed`). The
+  count is not necessarily the nominal `duration * FPS` (for example 302 for a
+  10 s clip cut with `-c copy`).
 - On the previous build (`main`, for comparison) the count is lower by about
   `threads - 1` when `WSFB_THREADS` > 1.
 
@@ -103,9 +105,24 @@ Build `096fa0b` (`main`, no flush), `short10.mp4` = first 10 s of `1000.mp4`
 | 2 | 2 (frame) | 299 |
 | 4 | 4 (frame) | 297 |
 
-The bug is reproduced: with frame threading `threads - 1` frames at the end of
-the file are lost (300 frames in the file).
+The bug is reproduced: the frame count shrinks with the thread count. The
+file's real frame count was not known at this point; the fixed build below
+shows it is 302, so even one thread lost 2 frames (frames kept in the H.264
+reorder buffer) and each extra frame thread lost one more.
 
-### After the fix
+### After the fix, same device and file (build `1a51860`)
 
-Not run yet.
+| `WSFB_THREADS` | `Decoder threads` | `Total Processed` |
+|---|---|---|
+| 1 | 1 (none) | 302 |
+| 2 | 2 (frame) | 302 |
+| 4 | 4 (frame) | 302 |
+
+- OK: the count no longer depends on the thread count, so all frames in the
+  decoder are shown at the end. (The expected value 300 in section 3 was a wrong
+  guess: `short10.mp4` cut with `-t 10 -c copy` has 302 frames. Confirm with the
+  `ffprobe` command in section 2 if it is available.)
+- Interrupted playback: `pkill -TERM` after 5 s on the full video ended after
+  4.84 s (`Total Processed: 89 frames`), no extra wait. OK.
+- Not tested: regression checks (section 5) other than the above, and other
+  boards.
