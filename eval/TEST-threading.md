@@ -102,4 +102,13 @@ Video `1000.mp4` (H.264 1280x720, 30 FPS), 30 s per run, one run each, build `09
 - FFmpeg's auto mode chose 5 threads on 4 cores (CPUs + 1); 4 threads was
   slightly faster (10.02 vs 9.56 FPS). Each value is a single run, so this
   difference may be within noise (to be repeated).
+- Repeated 3 times each (30 s, same video):
+
+  | Run | Actual Speed (FPS) | Mean |
+  |---|---|---|
+  | `WSFB_THREADS=4` | 9.65, 9.66, 9.56 (and 10.02 above) | 9.72 |
+  | `WSFB_THREADS=0` (auto, 5 threads) | 9.92, 9.66, 9.70 (and 9.56 above) | 9.71 |
+
+  No difference between 4 and 5 threads: the earlier gap was noise, so the
+  default stays at `thread_count = 0` (auto).
 - Not yet measured: earmv6hf (single core), aarch64, Wii U, regressions (section 4).
