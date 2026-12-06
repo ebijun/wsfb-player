@@ -89,3 +89,23 @@ WSFB_THREADS=4: Total Processed=
 Interrupted playback:
 Regressions:
 ```
+
+## 8. Results
+
+### Before the fix (baseline), Raspberry Pi 3 Model B (earmv7hf, 4 cores), 2026-12-06
+
+Build `096fa0b` (`main`, no flush), `short10.mp4` = first 10 s of `1000.mp4`
+(`ffmpeg -i 1000.mp4 -t 10 -c copy short10.mp4`), played to the end:
+
+| `WSFB_THREADS` | `Decoder threads` | `Total Processed` |
+|---|---|---|
+| 1 | 1 | 300 |
+| 2 | 2 (frame) | 299 |
+| 4 | 4 (frame) | 297 |
+
+The bug is reproduced: with frame threading `threads - 1` frames at the end of
+the file are lost (300 frames in the file).
+
+### After the fix
+
+Not run yet.
