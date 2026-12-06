@@ -1,3 +1,4 @@
 wsfb-player
 *.o
 *.core
+docs/*.html

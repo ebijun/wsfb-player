@@ -32,5 +32,19 @@ ${PROG}: ${SRCS}
 clean:
 	rm -f ${PROG} *.o
 
-.PHONY: all clean
+# 発表スライド (Marp) を HTML に書き出す: make slides
+# Node.js (npx) が必要。ビルドの既定ターゲットには含まれない。
+#   make slides MARP="marp"      # marp-cli をインストール済みの場合
+MARP ?= npx @marp-team/marp-cli
+SLIDES = docs/osc-slides
+
+slides: ${SLIDES}.html
+
+${SLIDES}.html: ${SLIDES}.md
+	${MARP} ${SLIDES}.md --html -o ${SLIDES}.html
+
+clean-slides:
+	rm -f ${SLIDES}.html
+
+.PHONY: all clean slides clean-slides
 
