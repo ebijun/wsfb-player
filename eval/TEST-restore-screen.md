@@ -96,3 +96,26 @@ WSFB_REFRESH_COUNT=2       ./wsfb-player /path/to/short.mp4   # default: 1
 
 Record the smallest delay / count that restores the whole desktop in the
 result template.
+
+## 9. Test Results (Wii U, 2026-12-06)
+
+Device: Nintendo Wii U (NetBSD/evbppc), MATE desktop on `ttyE0`, X started with `-auth /home/jun/.serverauth.*`.
+Build: branch `fix/restore-screen-on-exit` at `c7396da` (default `WSFB_REFRESH_DELAY_MS=300`, `WSFB_REFRESH_COUNT=1`).
+
+| # | Result |
+|---|---|
+| A | OK: whole desktop repainted after playback to the end |
+| B | OK: Ctrl+C (via `sudo`) exited and the whole desktop was repainted |
+| C | OK: SIGTERM after 10 s (via `sudo`) exited and the whole desktop was repainted |
+| D | OK: on the text console without X, no X-related message and normal exit |
+| E | OK: run from a root shell without `sudo` (X authority taken from the server's `-auth`) |
+| F | OK: with `XAUTHORITY=/nonexistent` the desktop stayed black, the fallback message was printed, and running `DISPLAY=:0 xrefresh` by hand restored it |
+
+FPS: about 12.2-12.9 FPS, same as the baseline build (12.3 FPS).
+
+### History
+
+1. Saving the framebuffer at startup and copying it back at exit did not help: X does not notice the direct writes and repaints only damaged regions (title bar and mouse pointer area).
+2. Running `xrefresh` by hand after the player exited restored the whole desktop.
+3. Running `xrefresh` automatically right after leaving DUMBFB mode exited successfully but the desktop stayed black.
+4. Waiting 300 ms before `xrefresh` fixed it. Shorter delays have not been tried.
