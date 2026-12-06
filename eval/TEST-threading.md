@@ -79,3 +79,27 @@ WSFB_THREADS=4                  :
 WSFB_THREADS=0 (default)        : 
 Regressions (section 4):
 ```
+
+## 6. Results
+
+### Raspberry Pi 3 Model B Rev 1.2 (NetBSD/earmv7hf, 4 cores), 2026-12-06
+
+Video `1000.mp4` (H.264 1280x720, 30 FPS), 30 s per run, one run each, build `096fa0b`.
+
+| Run | `Decoder threads` | `Actual Speed` |
+|---|---|---|
+| `WSFB_THREADS=1 WSFB_LOW_DELAY=1` | 1 () | 6.42 FPS |
+| `WSFB_THREADS=4 WSFB_LOW_DELAY=1` (old default) | 4 (slice) | 6.57 FPS |
+| `WSFB_THREADS=1` | 1 () | 6.52 FPS |
+| `WSFB_THREADS=2` | 2 (frame) | 7.66 FPS |
+| `WSFB_THREADS=4` | 4 (frame) | **10.02 FPS** |
+| `WSFB_THREADS=0` (new default, auto) | 5 (frame) | 9.56 FPS |
+
+- Confirmed: with `AV_CODEC_FLAG_LOW_DELAY` the 4 threads were slice threads only
+  and gave 6.57 vs 6.42 FPS with one thread (+2 %).
+- Frame threading scales with the thread count: 2 threads +17 %, 4 threads +52 %
+  over the old default.
+- FFmpeg's auto mode chose 5 threads on 4 cores (CPUs + 1); 4 threads was
+  slightly faster (10.02 vs 9.56 FPS). Each value is a single run, so this
+  difference may be within noise (to be repeated).
+- Not yet measured: earmv6hf (single core), aarch64, Wii U, regressions (section 4).

@@ -480,10 +480,10 @@ int main(int argc, char **argv) {
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
-	printf("Decoder threads: %d (%s%s%s)\n", codec_ctx->thread_count,
-	       (codec_ctx->active_thread_type & FF_THREAD_FRAME) ? "frame" : "",
-	       (codec_ctx->active_thread_type == (FF_THREAD_FRAME | FF_THREAD_SLICE)) ? "+" : "",
-	       (codec_ctx->active_thread_type & FF_THREAD_SLICE) ? "slice" : "");
+	printf("Decoder threads: %d (%s)\n", codec_ctx->thread_count,
+	       (codec_ctx->active_thread_type == (FF_THREAD_FRAME | FF_THREAD_SLICE)) ? "frame+slice" :
+	       (codec_ctx->active_thread_type & FF_THREAD_FRAME) ? "frame" :
+	       (codec_ctx->active_thread_type & FF_THREAD_SLICE) ? "slice" : "none");
 
 	while (!g_quit && av_read_frame(fmt_ctx, pkt) >= 0) {
 		if (pkt->stream_index == video_stream) {
