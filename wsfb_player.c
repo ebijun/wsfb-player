@@ -110,9 +110,10 @@ static int init_wsfb(WSFBContext *ws) {
  * only repaints damaged regions, so the desktop stays black after exit.
  * Detect a running X server through its lock file (/tmp/.X<n>-lock) and
  * ask it to repaint everything with xrefresh(1).
- * Returns the display number, or -1 if no X server is running.
+ * Returns the display number and stores the server PID, or returns -1
+ * if no X server is running.
  */
-static int find_x_display(void) {
+static int find_x_display(long *xpid) {
 	glob_t g;
 	int found = -1;
 
@@ -130,12 +131,46 @@ static int find_x_display(void) {
 		if (fp == NULL)
 			continue;
 		if (fscanf(fp, "%ld", &pid) == 1 && pid > 0 &&
-		    (kill((pid_t)pid, 0) == 0 || errno == EPERM))
+		    (kill((pid_t)pid, 0) == 0 || errno == EPERM)) {
 			found = num;
+			*xpid = pid;
+		}
 		fclose(fp);
 	}
 	globfree(&g);
 	return found;
+}
+
+/*
+ * Find the authority file the X server was started with ("-auth <file>"
+ * on its command line, e.g. /home/user/.serverauth.1234).  This works no
+ * matter which user runs the player, including root without sudo.
+ */
+static int find_x_authority(long xpid, char *buf, size_t len) {
+	char cmd[64], line[2048];
+	FILE *fp;
+	char *p;
+	size_t n;
+
+	snprintf(cmd, sizeof(cmd), "ps -ww -o args= -p %ld 2>/dev/null", xpid);
+	fp = popen(cmd, "r");
+	if (fp == NULL)
+		return -1;
+	line[0] = '\0';
+	if (fgets(line, sizeof(line), fp) == NULL)
+		line[0] = '\0';
+	pclose(fp);
+
+	p = strstr(line, " -auth ");
+	if (p == NULL)
+		return -1;
+	p += strlen(" -auth ");
+	n = strcspn(p, " \t\r\n");
+	if (n == 0 || n >= len)
+		return -1;
+	memcpy(buf, p, n);
+	buf[n] = '\0';
+	return 0;
 }
 
 static void refresh_x(void) {
@@ -143,37 +178,48 @@ static void refresh_x(void) {
 		"/usr/X11R7/bin/xrefresh", "/usr/pkg/bin/xrefresh",
 		"/usr/X11R6/bin/xrefresh", "/usr/bin/xrefresh", NULL
 	};
-	int num = find_x_display();
+	long xpid = 0;
+	int num = find_x_display(&xpid);
+	char xauth[1024];
+	int have_auth = 0;
 	int status = 0;
 	pid_t pid;
 
 	if (num < 0)
 		return;
 
+	/* root usually has no X authority of its own: use the server's */
+	if (getenv("XAUTHORITY") == NULL) {
+		const char *sudo_user = getenv("SUDO_USER");
+
+		if (find_x_authority(xpid, xauth, sizeof(xauth)) == 0) {
+			have_auth = 1;
+		} else if (sudo_user != NULL && strcmp(sudo_user, "root") != 0) {
+			struct passwd *pw = getpwnam(sudo_user);
+
+			if (pw != NULL && pw->pw_dir != NULL) {
+				snprintf(xauth, sizeof(xauth),
+				    "%s/.Xauthority", pw->pw_dir);
+				have_auth = 1;
+			}
+		}
+	}
+
 	pid = fork();
 	if (pid < 0) {
 		perror("fork");
 	} else if (pid == 0) {
 		char disp[32];
-		const char *sudo_user = getenv("SUDO_USER");
 
 		if (getenv("DISPLAY") == NULL) {
 			snprintf(disp, sizeof(disp), ":%d", num);
 			setenv("DISPLAY", disp, 1);
 		}
-		/* root usually has no X authority; use the invoking user's */
-		if (getenv("XAUTHORITY") == NULL && sudo_user != NULL) {
-			struct passwd *pw = getpwnam(sudo_user);
-			char xa[1024];
-
-			if (pw != NULL && pw->pw_dir != NULL) {
-				snprintf(xa, sizeof(xa), "%s/.Xauthority",
-				    pw->pw_dir);
-				setenv("XAUTHORITY", xa, 1);
-			}
-		}
+		if (have_auth)
+			setenv("XAUTHORITY", xauth, 1);
 		/* keep xrefresh quiet; failures are reported by the parent */
-		freopen("/dev/null", "w", stderr);
+		if (freopen("/dev/null", "w", stderr) == NULL)
+			_exit(126);
 		for (int i = 0; cmds[i] != NULL; i++)
 			execl(cmds[i], "xrefresh", (char *)NULL);
 		_exit(127);
@@ -182,9 +228,10 @@ static void refresh_x(void) {
 		    WIFEXITED(status) && WEXITSTATUS(status) == 0)
 			return;
 	}
-	fprintf(stderr, "X server is running (display :%d). "
-	    "Run `DISPLAY=:%d XAUTHORITY=~/.Xauthority xrefresh` "
-	    "to repaint the desktop.\n", num, num);
+	fprintf(stderr, "X server is running (display :%d) but the desktop "
+	    "could not be repainted automatically.\n"
+	    "Run: DISPLAY=:%d XAUTHORITY=%s xrefresh\n", num, num,
+	    have_auth ? xauth : "<X authority file, e.g. /home/USER/.Xauthority>");
 }
 
 static void cleanup_wsfb(WSFBContext *ws) {
