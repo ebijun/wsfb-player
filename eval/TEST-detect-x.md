@@ -137,7 +137,8 @@ sudo env WSFB_DEV=/dev/ttyE1 ./wsfb-player -f "$V"
   the rest stayed black. No "could not be repainted" message was printed
   (`xrefresh` exited with status 0), but running `DISPLAY=:0 xrefresh` by hand
   did not repaint the desktop either, unlike the earlier failures with
-  `ttyE0`. Restarting X is needed to recover (not confirmed on hardware yet).
+  `ttyE0`. Clicking the mouse on the screen made the desktop repaint, so
+  restarting X was not needed.
 - `wsconsctl display.focus` does not exist on this system, so the screen focus
   could not be switched to investigate further.
 
