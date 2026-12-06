@@ -27,6 +27,11 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
   - Allow CLI selection of destination pixel formats (`rgb0`, `bgr0`, `0rgb`) to resolve screen corruption on non-standard framebuffers.
 - [ ] **Audio Support**: Implement `/dev/audio` (or `/dev/sound0`) PCM output using `libswresample` with Audio-Master-Clock A/V synchronization.
 - [ ] **Endianness Verification**: Verify Big-Endian color output (`AV_PIX_FMT_0RGB`) on PowerPC architectures (e.g., Nintendo Wii U).
+- [ ] **Speed up color conversion and framebuffer output (the next bottleneck)**:
+  - With frame threading the Raspberry Pi 3 (4 cores) reaches only about 9.7 FPS for 1280x720 although the stream is 30 FPS (`eval/TEST-threading.md`), and 4 or 5 decoder threads give the same result.
+  - Hypothesis (not measured yet): the remaining time is spent in `sws_scale()` (YUV420P -> 32bpp conversion, `SWS_POINT`) and the writes into the framebuffer, which run serially on the main thread after each decoded frame. On the Wii U `swscale` also has no accelerated conversion for this format (`No accelerated colorspace conversion found from yuv420p to argb`).
+  - Measure first: time spent in `avcodec_receive_frame`, `sws_scale` and the framebuffer writes per frame (for example with `clock_gettime`, or by playing with the `sws_scale` call skipped).
+  - Ideas: run `swscale` slices in worker threads, convert on a separate thread and overlap it with decoding, scale in the decoder's native resolution (letterboxing, see above) to reduce pixels, or convert to the framebuffer's native format through `sws` flags that have NEON / AltiVec paths.
 - [ ] **Dirty Region Optimization**: Optimize UI / OSD rendering to minimize CPU memory-bandwidth overhead.
 - [ ] **pkgsrc Integration**: Package `wsfb-player` as `multimedia/wsfb-player`.
 
@@ -49,7 +54,7 @@ Findings from a static review of `Makefile` and `wsfb_player.c` (not yet verifie
   - The destination format is always 32bpp (`BGR0` / `RGB0` / `0RGB`), but `stride` and `map_size` are derived from the actual framebuffer depth.
   - On 16bpp (or 8bpp) displays, `sws_scale` writes past the end of the mmap'd region.
   - Suggested fix: reject `fbinfo.depth != 32`, or add `RGB565` output for 16bpp.
-- [ ] **Frame threading is disabled by `AV_CODEC_FLAG_LOW_DELAY`**:
+- [x] **Frame threading is disabled by `AV_CODEC_FLAG_LOW_DELAY`** (fixed in branch `fix/codec-threading`: the flag is no longer set and `thread_count` is auto; measured on RPi 3: 6.57 -> about 9.7 FPS, +48 %, see `eval/TEST-threading.md`):
   - FFmpeg disables `FF_THREAD_FRAME` when `AV_CODEC_FLAG_LOW_DELAY` is set, leaving only slice threading, which is ineffective for single-slice H.264 streams.
   - This likely explains the modest gain on RPi2 (7.92 -> 9.41 FPS with `thread_count=4`).
   - Suggested fix: drop `AV_CODEC_FLAG_LOW_DELAY` (file playback does not need it) and re-benchmark.

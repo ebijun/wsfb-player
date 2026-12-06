@@ -408,9 +408,25 @@ int main(int argc, char **argv) {
 	AVCodecContext *codec_ctx = avcodec_alloc_context3(codec);
 	avcodec_parameters_to_context(codec_ctx, codecpar);
 
-	codec_ctx->thread_count = 4;
+	/*
+	 * Decoder threading.  thread_count 0 lets FFmpeg use one thread per
+	 * CPU, which also avoids pointless threads on single-core boards
+	 * (Raspberry Pi 1 / Zero).
+	 *
+	 * Do not set AV_CODEC_FLAG_LOW_DELAY by default: FFmpeg then
+	 * disables frame threading, leaving only slice threading, which does
+	 * little for H.264 streams that are not sliced.  Frame threading
+	 * adds a few frames of decode latency, which does not matter for
+	 * file playback.
+	 *
+	 * For benchmarking without rebuilding:
+	 *   WSFB_THREADS=<n>      number of decoder threads (0 = auto)
+	 *   WSFB_LOW_DELAY=1      set AV_CODEC_FLAG_LOW_DELAY
+	 */
+	codec_ctx->thread_count = env_int("WSFB_THREADS", 0);
 	codec_ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
-	codec_ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+	if (env_int("WSFB_LOW_DELAY", 0) != 0)
+		codec_ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
 	codec_ctx->flags2 |= AV_CODEC_FLAG2_FAST;
 	codec_ctx->skip_loop_filter = AVDISCARD_ALL;
 
@@ -464,6 +480,10 @@ int main(int argc, char **argv) {
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
+	printf("Decoder threads: %d (%s)\n", codec_ctx->thread_count,
+	       (codec_ctx->active_thread_type == (FF_THREAD_FRAME | FF_THREAD_SLICE)) ? "frame+slice" :
+	       (codec_ctx->active_thread_type & FF_THREAD_FRAME) ? "frame" :
+	       (codec_ctx->active_thread_type & FF_THREAD_SLICE) ? "slice" : "none");
 
 	while (!g_quit && av_read_frame(fmt_ctx, pkt) >= 0) {
 		if (pkt->stream_index == video_stream) {
