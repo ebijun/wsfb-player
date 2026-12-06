@@ -10,7 +10,9 @@
  * The libraries call these functions internally too, so a failure is only
  * armed after the point where wsfb-player starts calling them itself:
  *   ctx, params, scaler : after avformat_find_stream_info() returned
- *   packet, frame       : after avcodec_open2() returned
+ *   packet, frame       : after the program's avcodec_open2() returned
+ *                         (avformat_find_stream_info() also calls it
+ *                         internally; those calls do not count)
  * No FFmpeg headers are needed; the prototypes below are ABI compatible.
  */
 #define _GNU_SOURCE
@@ -44,7 +46,12 @@ int avcodec_open2(void *avctx, const void *codec, void **options) {
 	int (*real)(void *, const void *, void **) = dlsym(RTLD_NEXT, "avcodec_open2");
 	int ret = real(avctx, codec, options);
 
-	armed_open = 1;
+	/*
+	 * avformat_find_stream_info() calls avcodec_open2() internally for
+	 * every stream; only the call made after it returned is the program's.
+	 */
+	if (armed_info)
+		armed_open = 1;
 	return ret;
 }
 
