@@ -498,8 +498,25 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 
-	AVCodecContext *codec_ctx = avcodec_alloc_context3(codec);
-	avcodec_parameters_to_context(codec_ctx, codecpar);
+	/*
+	 * Everything allocated from here on is released at the "out" label,
+	 * which also handles the NULL pointers of a partial setup.
+	 */
+	AVCodecContext *codec_ctx = NULL;
+	struct SwsContext *sws_ctx = NULL;
+	AVPacket *pkt = NULL;
+	AVFrame *frame = NULL;
+	int exit_code = 1;
+
+	codec_ctx = avcodec_alloc_context3(codec);
+	if (codec_ctx == NULL) {
+		fprintf(stderr, "Error: Could not allocate codec context\n");
+		goto out;
+	}
+	if (avcodec_parameters_to_context(codec_ctx, codecpar) < 0) {
+		fprintf(stderr, "Error: Could not copy codec parameters\n");
+		goto out;
+	}
 
 	/*
 	 * Decoder threading.  thread_count 0 lets FFmpeg use one thread per
@@ -525,10 +542,7 @@ int main(int argc, char **argv) {
 
 	if (avcodec_open2(codec_ctx, codec, NULL) < 0) {
 		fprintf(stderr, "Error: Could not open codec\n");
-		avcodec_free_context(&codec_ctx);
-		avformat_close_input(&fmt_ctx);
-		cleanup_wsfb(&g_ws);
-		return 1;
+		goto out;
 	}
 
 	double frame_delay = 1.0 / 30.0;
@@ -569,14 +583,25 @@ int main(int argc, char **argv) {
 		memset(g_ws.map, 0, g_ws.map_size);
 	}
 
-	struct SwsContext *sws_ctx = sws_getContext(
+	sws_ctx = sws_getContext(
 		codecpar->width, codecpar->height, codec_ctx->pix_fmt,
 		dst_w, dst_h, dst_pix_fmt,
 		SWS_POINT, NULL, NULL, NULL
 	);
+	if (sws_ctx == NULL) {
+		fprintf(stderr, "Error: Could not create the scaler "
+		    "(%dx%d, pixel format %d -> %dx%d)\n",
+		    codecpar->width, codecpar->height, (int)codec_ctx->pix_fmt,
+		    dst_w, dst_h);
+		goto out;
+	}
 
-	AVPacket *pkt = av_packet_alloc();
-	AVFrame *frame = av_frame_alloc();
+	pkt = av_packet_alloc();
+	frame = av_frame_alloc();
+	if (pkt == NULL || frame == NULL) {
+		fprintf(stderr, "Error: Out of memory\n");
+		goto out;
+	}
 
 	PlayState ps = {
 		.sws_ctx = sws_ctx,
@@ -641,6 +666,9 @@ int main(int argc, char **argv) {
 		printf("Actual Speed    : %.2f FPS\n", rendered_frames / total_elapsed);
 	}
 
+	exit_code = 0;
+
+out:
 	sws_freeContext(sws_ctx);
 	av_frame_free(&frame);
 	av_packet_free(&pkt);
@@ -648,5 +676,5 @@ int main(int argc, char **argv) {
 	avformat_close_input(&fmt_ctx);
 	cleanup_wsfb(&g_ws);
 
-	return 0;
+	return exit_code;
 }
