@@ -226,3 +226,40 @@ correct, no seams) and there is no `sws_scale_frame()` warning.
   threads using the same cores.
 - Still short of 30 FPS (the 1:1 case is 18 ms). Further ideas: a cheaper
   scaler for the upscale, or `WSFB_NOSCALE` as a documented option.
+
+## 8. Own nearest-neighbour scaler (`WSFB_SCALER=nn`)
+
+`nn_scale.c` converts YUV420P (BT.601, limited range) to the framebuffer format
+and scales by nearest neighbour. Every source row is converted once into a line
+buffer and expanded to the destination rows that use it; the framebuffer is only
+written. `WSFB_SWS_THREADS` also sets its number of threads (horizontal bands,
+0 = one per CPU). Other pixel formats and full-range video go through libswscale.
+On a Linux host the result differs from `swscale` by at most 3 per colour channel,
+and 1 and 4 threads give identical output.
+
+On the RPi 3 (text console, or `-f` under X), build and run:
+
+```sh
+git fetch origin && git checkout perf/render-speed && git pull origin perf/render-speed
+git log --oneline -1
+make clean && make
+V=/home/jun/short10.mp4
+sudo -v
+run() {
+  echo "== $*"
+  sudo env WSFB_STATS=1 "$@" ./wsfb-player "$V" | egrep 'Render|Display|Rendered|Dropped|Total Elapsed|Convert|Warning'
+}
+run WSFB_SCALER=1 WSFB_SWS_THREADS=1
+run WSFB_SCALER=1 WSFB_SWS_THREADS=2
+run WSFB_SCALER=1 WSFB_SWS_THREADS=4
+```
+
+Check for each run: `Render: own scaler (nn)` is printed; the picture is correct
+(colours, no seams between bands, no tearing artefacts; nearest neighbour looks a
+little blocky compared with the previous result, which is expected); `Convert`
+compared with 95 ms (swscale, 1 thread) and 57 ms (swscale, 2 threads); `Rendered`
+should approach 302.
+
+### Result
+
+(to be filled in)

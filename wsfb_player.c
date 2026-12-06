@@ -43,6 +43,8 @@
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 
+#include "nn_scale.h"
+
 static volatile sig_atomic_t g_quit = 0;
 
 typedef struct {
@@ -398,7 +400,7 @@ typedef struct {
 	struct SwsContext *sws_ctx;
 	uint8_t *dst_data[4];
 	int dst_linesize[4];
-	int src_height;
+	int src_width, src_height;
 	double frame_delay;
 	double start_time;
 	int rendered_frames;
@@ -414,6 +416,11 @@ typedef struct {
 	 * (it does not own the memory) and is used as the destination.
 	 */
 	AVFrame *dst_frame;
+	/*
+	 * WSFB_SCALER=nn: own nearest-neighbour scaler, used for YUV420P
+	 * frames in limited range; other frames still go through libswscale.
+	 */
+	NNScaler *nn;
 	/* time spent in sws_scale(), for WSFB_STATS=1 */
 	double t_convert;
 } PlayState;
@@ -471,7 +478,12 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 
 		double t0 = get_time_sec();
 
-		if (ps->dst_frame != NULL) {
+		if (ps->nn != NULL && frame->format == AV_PIX_FMT_YUV420P &&
+		    frame->color_range != AVCOL_RANGE_JPEG &&
+		    frame->width == ps->src_width && frame->height == ps->src_height)
+			nn_scale(ps->nn, (const uint8_t * const *)frame->data,
+				 frame->linesize, ps->dst_data[0], ps->dst_linesize[0]);
+		else if (ps->dst_frame != NULL) {
 			int sret = sws_scale_frame(ps->sws_ctx, ps->dst_frame, frame);
 
 			if (sret < 0) {
@@ -587,6 +599,7 @@ int main(int argc, char **argv) {
 	AVPacket *pkt = NULL;
 	AVFrame *frame = NULL;
 	AVFrame *dst_frame = NULL;
+	NNScaler *nn = NULL;
 	int exit_code = 1;
 
 	codec_ctx = avcodec_alloc_context3(codec);
@@ -700,6 +713,7 @@ int main(int argc, char **argv) {
 
 	PlayState ps = {
 		.sws_ctx = sws_ctx,
+		.src_width = codecpar->width,
 		.src_height = codecpar->height,
 		.frame_delay = frame_delay,
 		/*
@@ -739,11 +753,28 @@ int main(int argc, char **argv) {
 		ps.dst_frame = dst_frame;
 	}
 
+	if (env_int("WSFB_SCALER", 0) != 0) {
+		int ro = 0, go = 1, bo = 2;		/* byte positions in memory */
+
+		if (dst_pix_fmt == AV_PIX_FMT_0RGB) {
+			ro = 1; go = 2; bo = 3;
+		} else if (dst_pix_fmt == AV_PIX_FMT_BGR0) {
+			ro = 2; go = 1; bo = 0;
+		}
+		nn = nn_create(codecpar->width, codecpar->height, dst_w, dst_h,
+		    ro, go, bo, env_int("WSFB_SWS_THREADS", 1));
+		ps.nn = nn;
+		if (nn == NULL)
+			fprintf(stderr, "Warning: nearest-neighbour scaler is not "
+			    "available, using libswscale\n");
+	}
+
 	ps.start_time = get_time_sec();
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
-	printf("Render: swscale threads %d%s\n", env_int("WSFB_SWS_THREADS", 1),
+	printf("Render: %s threads %d%s\n", ps.nn != NULL ? "own scaler (nn)" : "swscale",
+	       env_int("WSFB_SWS_THREADS", 1),
 	       (env_int("WSFB_NOSCALE", 0) != 0 && dst_w == codecpar->width) ? ", no scaling (1:1)" : "");
 	printf("Display: %dx%d at (%d,%d) on a %ux%u screen\n",
 	       dst_w, dst_h, dst_x, dst_y,
@@ -805,6 +836,7 @@ int main(int argc, char **argv) {
 	exit_code = 0;
 
 out:
+	nn_free(nn);
 	av_frame_free(&dst_frame);	/* does not free the framebuffer: no buffer reference */
 	sws_freeContext(sws_ctx);
 	av_frame_free(&frame);

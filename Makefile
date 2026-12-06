@@ -1,5 +1,5 @@
 PROG = wsfb-player
-SRCS = wsfb_player.c
+SRCS = wsfb_player.c nn_scale.c
 
 PREFIX ?= /usr/pkg
 CFLAGS ?= -O2
