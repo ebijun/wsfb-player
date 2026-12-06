@@ -417,7 +417,7 @@ typedef struct {
 	 */
 	AVFrame *dst_frame;
 	/*
-	 * WSFB_SCALER=nn: own nearest-neighbour scaler, used for YUV420P
+	 * WSFB_SCALER=1 (default): own nearest-neighbour scaler, used for YUV420P
 	 * frames in limited range; other frames still go through libswscale.
 	 */
 	NNScaler *nn;
@@ -689,12 +689,12 @@ int main(int argc, char **argv) {
 
 	/*
 	 * WSFB_SWS_THREADS: threads for the scaling / colour conversion
-	 * (default 1, 0 = one per CPU).  The conversion is the main cost on
-	 * slow boards.
+	 * (default 2, 0 = one per CPU), used by the own scaler and by
+	 * libswscale.  The conversion is the main cost on slow boards.
 	 */
 	sws_ctx = create_scaler(
 		codecpar->width, codecpar->height, codec_ctx->pix_fmt,
-		dst_w, dst_h, dst_pix_fmt, env_int("WSFB_SWS_THREADS", 1)
+		dst_w, dst_h, dst_pix_fmt, env_int("WSFB_SWS_THREADS", 2)
 	);
 	if (sws_ctx == NULL) {
 		fprintf(stderr, "Error: Could not create the scaler "
@@ -727,7 +727,7 @@ int main(int argc, char **argv) {
 	ps.dst_data[0] = g_ws.map + (size_t)dst_y * g_ws.stride + (size_t)dst_x * 4;
 	ps.dst_linesize[0] = g_ws.stride;
 
-	if (env_int("WSFB_SWS_THREADS", 1) != 1) {
+	if (env_int("WSFB_SWS_THREADS", 2) != 1) {
 		dst_frame = av_frame_alloc();
 		if (dst_frame == NULL) {
 			fprintf(stderr, "Error: Out of memory\n");
@@ -753,7 +753,7 @@ int main(int argc, char **argv) {
 		ps.dst_frame = dst_frame;
 	}
 
-	if (env_int("WSFB_SCALER", 0) != 0) {
+	if (env_int("WSFB_SCALER", 1) != 0) {
 		int ro = 0, go = 1, bo = 2;		/* byte positions in memory */
 
 		if (dst_pix_fmt == AV_PIX_FMT_0RGB) {
@@ -762,7 +762,7 @@ int main(int argc, char **argv) {
 			ro = 2; go = 1; bo = 0;
 		}
 		nn = nn_create(codecpar->width, codecpar->height, dst_w, dst_h,
-		    ro, go, bo, env_int("WSFB_SWS_THREADS", 1));
+		    ro, go, bo, env_int("WSFB_SWS_THREADS", 2));
 		ps.nn = nn;
 		if (nn == NULL)
 			fprintf(stderr, "Warning: nearest-neighbour scaler is not "
@@ -774,7 +774,7 @@ int main(int argc, char **argv) {
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
 	printf("Render: %s threads %d%s\n", ps.nn != NULL ? "own scaler (nn)" : "swscale",
-	       env_int("WSFB_SWS_THREADS", 1),
+	       env_int("WSFB_SWS_THREADS", 2),
 	       (env_int("WSFB_NOSCALE", 0) != 0 && dst_w == codecpar->width) ? ", no scaling (1:1)" : "");
 	printf("Display: %dx%d at (%d,%d) on a %ux%u screen\n",
 	       dst_w, dst_h, dst_x, dst_y,
