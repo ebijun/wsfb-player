@@ -1,19 +1,24 @@
-# Test Procedure: Restore Screen Contents on Exit
+# Test Procedure: Repaint the X Desktop on Exit
 
 Branch: `fix/restore-screen-on-exit`
 
-Verifies that `wsfb-player` restores the screen contents at exit instead of
-clearing the framebuffer to black. The problem was reported on NetBSD/evbppc
-(Nintendo Wii U) with the MATE desktop running on `ttyE0`: after playback the
-screen stayed black until the mouse pointer passed over it.
+Verifies that `wsfb-player` makes a running X server repaint the desktop at
+exit. The problem was reported on NetBSD/evbppc (Nintendo Wii U) with the MATE
+desktop running on `ttyE0`: after playback the screen stayed black until the
+mouse pointer passed over it.
+
+Saving and restoring the framebuffer did not help (X only repaints damaged
+regions and does not notice the direct writes), but running `xrefresh`
+restored the whole desktop. The player now detects X through
+`/tmp/.X<n>-lock` and runs `xrefresh` at exit.
 
 ## 1. Build
 
 ```sh
 cd /usr/local/Github/wsfb-player
 git fetch origin
-git checkout main && make clean && make && cp wsfb-player /tmp/wsfb-player.main
-git checkout fix/restore-screen-on-exit && make clean && make
+git checkout main && git pull origin main && make clean && make && cp wsfb-player /tmp/wsfb-player.main
+git checkout fix/restore-screen-on-exit && git pull origin fix/restore-screen-on-exit && make clean && make
 ```
 
 `/tmp/wsfb-player.main` is the unfixed build, used as the baseline.
@@ -21,7 +26,10 @@ git checkout fix/restore-screen-on-exit && make clean && make
 ## 2. Preparation
 
 - Start MATE and open several windows so that loss of the desktop is obvious.
+- `xrefresh` must be installed (`pkgin install xrefresh`).
 - Run the player as root from an xterm / MATE terminal (it opens `/dev/ttyE0`).
+  For root to be allowed to talk to X, run it with `sudo` (so `SUDO_USER` is set)
+  or set `XAUTHORITY=/home/jun/.Xauthority` yourself.
 - Prepare a short video that can be played to the end: `/path/to/short.mp4`.
 
 ## 3. Baseline (unfixed `main` build)
@@ -41,12 +49,13 @@ the mouse pointer passes over are redrawn.
 
 | # | Action | Expected result |
 |---|---|---|
-| A | Let playback run to the end | The desktop from before playback is shown again (no black screen) |
+| A | Let playback run to the end | The whole desktop is repainted (no black screen), no message printed |
 | B | Press Ctrl+C during playback | Same as A |
 | C | During playback, run `pkill -TERM wsfb-player` from another terminal (ssh / tmux) | Same as A |
-| D | Without X, run on the text console (`ttyE0`) and exit | Console text is displayed as before |
+| D | Without X, run on the text console (`ttyE0`) and exit | No X-related message; console behaves as before |
+| E | Under X as root without `sudo` and without `XAUTHORITY` | The desktop stays black and the player prints the `xrefresh` command to run by hand; running it restores the desktop |
 
-A-C are performed under X. D is performed on a text console.
+A-C and E are performed under X. D is performed on a text console.
 
 ## 5. Regression checks
 
@@ -56,9 +65,8 @@ A-C are performed under X. D is performed on a text console.
 
 ## 6. Known limitations (not failures)
 
-- Content that X draws during playback (for example an Eye of MATE GIF) is
-  replaced by the pre-playback snapshot at exit.
-  This is addressed by the X-detection fix, which is tracked separately in `PLAN.md` section 6.
+- Corruption *during* playback (for example an Eye of MATE GIF repainting over
+  the video) is not addressed here; it is tracked separately in `PLAN.md` section 6.
 - Behavior on the text console (D) has not been checked on hardware yet.
 
 ## 7. Result template
@@ -69,5 +77,6 @@ A: OK / NG (what was seen)
 B:
 C:
 D:
+E:
 FPS: main = ?? / branch = ??
 ```
