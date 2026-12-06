@@ -318,6 +318,60 @@ static double get_time_sec(void) {
 	return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+typedef struct {
+	struct SwsContext *sws_ctx;
+	uint8_t *dst_data[4];
+	int dst_linesize[4];
+	int src_height;
+	double frame_delay;
+	double start_time;
+	int rendered_frames;
+	int dropped_frames;
+	int processed_frames;
+} PlayState;
+
+/*
+ * Receive every frame the decoder has ready and show (or drop) it.
+ * Returns 1 when the decoder is fully drained (AVERROR_EOF, only after
+ * a NULL packet was sent), 0 when it just needs more input, and -1 on a
+ * decoding error or when playback was interrupted.
+ */
+static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps) {
+	int ret;
+
+	while (!g_quit) {
+		ret = avcodec_receive_frame(codec_ctx, frame);
+		if (ret == AVERROR(EAGAIN))
+			return 0;
+		if (ret == AVERROR_EOF)
+			return 1;
+		if (ret < 0)
+			return -1;
+
+		ps->processed_frames++;
+
+		double target_time = ps->processed_frames * ps->frame_delay;
+		double actual_elapsed = get_time_sec() - ps->start_time;
+		double delay = target_time - actual_elapsed;
+
+		if (delay > 0.001) {
+			usleep((useconds_t)(delay * 1e6));
+		}
+
+		if (delay < -0.066 && (ps->processed_frames % 2 == 0)) {
+			ps->dropped_frames++;
+			continue;
+		}
+
+		sws_scale(ps->sws_ctx, (const uint8_t * const *)frame->data,
+			  frame->linesize, 0, ps->src_height,
+			  ps->dst_data, ps->dst_linesize);
+
+		ps->rendered_frames++;
+	}
+	return -1;
+}
+
 int main(int argc, char **argv) {
 	int argi = 1;
 	int force = 0;
@@ -467,16 +521,15 @@ int main(int argc, char **argv) {
 	AVPacket *pkt = av_packet_alloc();
 	AVFrame *frame = av_frame_alloc();
 
-	uint8_t *dst_data[4];
-	int dst_linesize[4];
-	dst_data[0] = g_ws.map;
-	dst_linesize[0] = g_ws.stride;
+	PlayState ps = {
+		.sws_ctx = sws_ctx,
+		.src_height = codecpar->height,
+		.frame_delay = frame_delay,
+	};
+	ps.dst_data[0] = g_ws.map;
+	ps.dst_linesize[0] = g_ws.stride;
 
-	int rendered_frames = 0;
-	int dropped_frames = 0;
-	int processed_frames = 0;
-
-	double start_time = get_time_sec();
+	ps.start_time = get_time_sec();
 
 	printf("Playing: %s (%dx%d, %.2f FPS, stride=%d)\n",
 	       input_file, codecpar->width, codecpar->height, 1.0 / frame_delay, g_ws.stride);
@@ -487,33 +540,35 @@ int main(int argc, char **argv) {
 
 	while (!g_quit && av_read_frame(fmt_ctx, pkt) >= 0) {
 		if (pkt->stream_index == video_stream) {
-			if (avcodec_send_packet(codec_ctx, pkt) == 0) {
-				while (!g_quit && avcodec_receive_frame(codec_ctx, frame) == 0) {
-					processed_frames++;
+			int ret;
 
-					double target_time = processed_frames * frame_delay;
-					double actual_elapsed = get_time_sec() - start_time;
-					double delay = target_time - actual_elapsed;
-
-					if (delay > 0.001) {
-						usleep((useconds_t)(delay * 1e6));
-					}
-
-					if (delay < -0.066 && (processed_frames % 2 == 0)) {
-						dropped_frames++;
-						continue;
-					}
-
-					sws_scale(sws_ctx, (const uint8_t * const *)frame->data,
-						  frame->linesize, 0, codecpar->height,
-						  dst_data, dst_linesize);
-
-					rendered_frames++;
-				}
+			/*
+			 * If the decoder is full (EAGAIN), show the pending
+			 * frames and send the same packet again instead of
+			 * dropping it.
+			 */
+			while ((ret = avcodec_send_packet(codec_ctx, pkt)) == AVERROR(EAGAIN)) {
+				if (drain_frames(codec_ctx, frame, &ps) < 0)
+					break;
 			}
+			if (ret == 0)
+				drain_frames(codec_ctx, frame, &ps);
 		}
 		av_packet_unref(pkt);
 	}
+
+	/*
+	 * End of the file: send a NULL packet and drain the decoder.  With
+	 * frame threading it still holds several decoded frames that would
+	 * otherwise never be shown.
+	 */
+	if (!g_quit && avcodec_send_packet(codec_ctx, NULL) >= 0)
+		drain_frames(codec_ctx, frame, &ps);
+
+	int rendered_frames = ps.rendered_frames;
+	int dropped_frames = ps.dropped_frames;
+	int processed_frames = ps.processed_frames;
+	double start_time = ps.start_time;
 
 	double total_elapsed = get_time_sec() - start_time;
 

@@ -1,0 +1,91 @@
+# Test Procedure: Decoder Flush at End of File
+
+Branch: `fix/decoder-flush`
+
+Before this change the player never told the decoder that the input had ended
+(`avcodec_send_packet(ctx, NULL)`), so frames still buffered inside the decoder
+were lost. With frame threading (`WSFB_THREADS` > 1, now the default) the
+decoder holds up to `threads - 1` frames, so the last few frames of every file
+were not shown and not counted. A packet rejected with `AVERROR(EAGAIN)` was
+also dropped instead of being sent again.
+
+Changes (`wsfb_player.c`):
+
+- The frame handling moved into `drain_frames()`.
+- A packet refused with `EAGAIN` makes the player show the pending frames and
+  then send the same packet again.
+- At the end of the file (not after Ctrl+C / SIGTERM) a NULL packet is sent and
+  the decoder is drained until `AVERROR_EOF`.
+
+## 1. Build
+
+```sh
+cd /path/to/wsfb-player
+git fetch origin && git checkout fix/decoder-flush && git pull origin fix/decoder-flush
+make clean && make
+V=/path/to/short.mp4        # a short H.264 file that plays to the end
+sudo -v
+```
+
+## 2. Expected frame count
+
+Count the video frames of the file, if `ffprobe` is available:
+
+```sh
+ffprobe -v error -count_frames -select_streams v:0 \
+  -show_entries stream=nb_read_frames -of csv=p=0 "$V"
+```
+
+## 3. Play to the end with different thread counts
+
+On the text console (X stopped), or add `-f` under X. Let it finish by itself.
+
+```sh
+for t in 1 2 4; do
+  echo "== WSFB_THREADS=$t"
+  sudo env WSFB_THREADS=$t ./wsfb-player "$V" | egrep 'Decoder threads|Total Processed'
+done
+```
+
+Expected:
+
+- `Total Processed` is the same for every thread count and equals the frame
+  count of the file (dropped frames are included in `Total Processed`).
+- On the previous build (`main`, for comparison) the count is lower by about
+  `threads - 1` when `WSFB_THREADS` > 1.
+
+## 4. Interrupted playback
+
+```sh
+(sleep 5; sudo pkill -TERM wsfb-player) &
+sudo ./wsfb-player "$V"
+```
+
+Expected: exits promptly after about 5 s (no extra wait to flush), and the
+console / desktop is restored as before.
+
+## 5. Regression checks
+
+- Normal playback and speed (`Actual Speed`) are the same as before.
+- The last frames of the video are shown at the end of playback.
+- A file without a video stream or an unreadable file still fails cleanly.
+
+## 6. Notes
+
+- The control flow (frames buffered in the decoder, `EAGAIN`, flush) was
+  checked on Linux with a mock decoder with 3 frames of latency: 10 packets
+  gave 7 frames before the flush and 10 after it. The `EAGAIN` path itself was
+  not exercised by the mock, because frames are drained after every packet.
+- Not built with FFmpeg and not run on hardware yet.
+
+## 7. Result template
+
+```
+Date / device / OS version:
+Frame count of the file:
+WSFB_THREADS=1: Total Processed=
+WSFB_THREADS=2: Total Processed=
+WSFB_THREADS=4: Total Processed=
+Interrupted playback:
+Regressions:
+```
