@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520" font-family="Noto Sans CJK JP, IPAexGothic, sans-serif">
+<rect width="1280" height="520" fill="#fff"/>
+<text x="230" y="44" font-size="26" text-anchor="start" font-weight="bold" fill="#222">変換時間 (ms / フレーム)  小さいほど良い</text>
+<text x="770" y="44" font-size="26" text-anchor="start" font-weight="bold" fill="#222">表示フレーム数 (全 302)  多いほど良い</text>
+<text x="230" y="76" font-size="20" text-anchor="start" font-weight="normal" fill="#555">Raspberry Pi 3、1280x720 → 1920x1080</text>
+<rect x="230" y="92" width="22" height="22" fill="#9db4cc"/>
+<text x="260" y="110" font-size="20" text-anchor="start" font-weight="normal" fill="#222">1 スレッド</text>
+<rect x="380" y="92" width="22" height="22" fill="#1f5fa8"/>
+<text x="410" y="110" font-size="20" text-anchor="start" font-weight="normal" fill="#222">2 スレッド</text>
+<line x1="340.0" y1="124" x2="340.0" y2="470" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="346.0" y="496" font-size="18" text-anchor="start" font-weight="normal" fill="#c0392b">33 ms = 30 FPS</text>
+<line x1="1190" y1="124" x2="1190" y2="470" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="1190" y="496" font-size="18" text-anchor="end" font-weight="normal" fill="#c0392b">全フレーム</text>
+<text x="214" y="182" font-size="26" text-anchor="end" font-weight="normal" fill="#222">swscale</text>
+<rect x="230" y="130" width="311.4" height="38" fill="#9db4cc"/>
+<text x="549.355" y="159" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">94.4</text>
+<rect x="790" y="130" width="132.5" height="38" fill="#9db4cc"/>
+<text x="930.4503311258278" y="159" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">100</text>
+<rect x="230" y="176" width="187.5" height="38" fill="#1f5fa8"/>
+<text x="425.47299999999996" y="205" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">56.8</text>
+<rect x="790" y="176" width="230.5" height="38" fill="#1f5fa8"/>
+<text x="1028.4635761589404" y="205" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">174</text>
+<text x="214" y="300" font-size="26" text-anchor="end" font-weight="normal" fill="#222">自前 初版</text>
+<rect x="230" y="248" width="192.7" height="38" fill="#9db4cc"/>
+<text x="430.654" y="277" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">58.4</text>
+<rect x="790" y="248" width="225.2" height="38" fill="#9db4cc"/>
+<text x="1023.1655629139073" y="277" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">170</text>
+<rect x="230" y="294" width="117.3" height="38" fill="#1f5fa8"/>
+<text x="355.282" y="323" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">35.5</text>
+<rect x="790" y="294" width="352.3" height="38" fill="#1f5fa8"/>
+<text x="1150.317880794702" y="323" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">266</text>
+<text x="214" y="418" font-size="26" text-anchor="end" font-weight="bold" fill="#222">自前 2 版</text>
+<rect x="230" y="366" width="121.5" height="38" fill="#9db4cc"/>
+<text x="359.506" y="395" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">36.8</text>
+<rect x="790" y="366" width="357.6" height="38" fill="#9db4cc"/>
+<text x="1155.6158940397352" y="395" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">270</text>
+<rect x="230" y="412" width="65.1" height="38" fill="#1f5fa8"/>
+<text x="303.076" y="441" font-size="22" text-anchor="start" font-weight="normal" fill="#222" stroke="#fff" stroke-width="6" paint-order="stroke">19.7</text>
+<rect x="790" y="412" width="400.0" height="38" fill="#1f5fa8"/>
+<text x="1182.0" y="441" font-size="22" text-anchor="end" font-weight="normal" fill="#fff">302</text>
+<line x1="230" y1="124" x2="230" y2="470" stroke="#999"/>
+<line x1="790" y1="124" x2="790" y2="470" stroke="#999"/>
+</svg>
