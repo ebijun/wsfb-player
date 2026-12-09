@@ -1,5 +1,6 @@
 ---
 marp: true
+author: Jun Ebihara
 theme: default
 paginate: true
 size: 16:9
