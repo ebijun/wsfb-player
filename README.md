@@ -53,11 +53,11 @@ WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
   (for example MATE's marco): only part of the desktop comes back. Turn the compositor
   off, e.g. `gsettings set org.mate.Marco.general compositing-manager false`, or run
   `xrefresh` yourself after the player exits..
-- If another program already draws on the screen in DUMBFB mode (for example `mlterm`
+- If another program already draws on the screen in DUMBFB mode (for example `mlterm-wscons`
   on wscons), the player keeps a copy of the screen and puts it back on exit instead of
   switching to the text console. While the video plays that program must not draw, or the
   video breaks: `contrib/play-suspend.sh VIDEO [PROCESS]` stops it (`SIGSTOP`, default
-  `mlterm`) during playback and continues it afterwards (useful from cron or ssh; a
+  `mlterm-wscons`) during playback and continues it afterwards (useful from cron or ssh; a
   stopped terminal does not read the keyboard, so Ctrl-C does not work in it).
 - The video keeps its aspect ratio (the sample aspect ratio of the stream is taken
   into account): it is scaled to fit the screen and centered, with black bars.

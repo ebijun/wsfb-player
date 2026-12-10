@@ -1,12 +1,12 @@
 #!/bin/sh
 #
 # Play a video with wsfb-player while another program that draws on the same
-# screen (for example mlterm on wscons with sayaka) is stopped, then let that
+# screen (for example mlterm-wscons with sayaka) is stopped, then let that
 # program continue.  Without this the other program keeps drawing into the
 # framebuffer and breaks the video.
 #
 # Usage: play-suspend.sh VIDEO [PROCESS_NAME] [wsfb-player options...]
-#   PROCESS_NAME  process to stop (default: mlterm)
+#   PROCESS_NAME  process to stop (default: mlterm-wscons)
 #
 # Environment:
 #   WSFB_PLAYER   path of wsfb-player (default: found in PATH, then /usr/pkg/bin)
@@ -26,7 +26,7 @@ if [ $# -lt 1 ]; then
 	exit 2
 fi
 VIDEO=$1
-NAME=${2:-mlterm}
+NAME=${2:-mlterm-wscons}
 [ $# -ge 2 ] && shift 2 || shift
 SUDO=${SUDO-sudo}
 LOG=${WSFB_LOG:-/dev/null}

@@ -54,7 +54,7 @@ typedef struct {
 	struct wsdisplay_fbinfo fbinfo;
 	int stride;
 	/*
-	 * Another program (e.g. mlterm on wscons) may already draw on this
+	 * Another program (e.g. mlterm-wscons) may already draw on this
 	 * screen in DUMBFB mode.  Switching to EMUL on exit would make the
 	 * kernel redraw its text console and wipe that picture, so in that
 	 * case the mode is left alone and the pixels are put back from a copy.
