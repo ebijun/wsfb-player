@@ -7,9 +7,12 @@ A lightweight, zero-dependency video player for NetBSD's `wsdisplay` / `wsfb` fr
 ## Features
 
 - **Direct Framebuffer Rendering**: Renders directly to NetBSD `wsdisplay` (`/dev/ttyE0` / `/dev/fb0`).
-- **FFmpeg 7 Support**: Fast H.264 video decoding with multi-threading support.
-- **Adaptive Frame Synchronization**: Dynamic frame-skipping mechanism to prevent audio/time desynchronization on lower-spec hardware (e.g., Raspberry Pi 1/2/3, Wii U).
-- **Safe Signal Handling**: Automatically restores the console text mode (`WSDISPLAYIO_MODE_EMUL`) upon `Ctrl+C` or `SIGTERM`.
+- **FFmpeg 7 Support**: H.264 decoding with frame threading.
+- **Fast scaling**: an own multi-threaded nearest-neighbour scaler (YUV420P to 32 bpp) shows a 1280x720 video on a 1920x1080 area at 30 FPS on a Raspberry Pi 3.
+- **Aspect ratio kept**: scaled to fit and centered, with black bars.
+- **Adaptive Frame Synchronization**: a late frame is dropped (at most 3 in a row) so that playback keeps up with the clock on lower-spec hardware (Raspberry Pi 1/2/3, Wii U).
+- **Safe exit**: restores the console on `Ctrl+C` or `SIGTERM`, repaints a running X desktop and keeps the screen of a program that was already drawing (for example `mlterm-wscons`).
+- Tested on NetBSD/evbarm (Raspberry Pi 3 earmv7hf, aarch64, earmv6hf) and the Nintendo Wii U (big-endian PowerPC).
 
 ## Prerequisites
 
@@ -26,6 +29,9 @@ pkgin install ffmpeg7
 make
 
 ```
+
+This is NetBSD's `make` (BSD make). `-mfpu=neon` is added only on `earmv7hf`
+(override the detection with `make WSFB_ARCH=<arch>`).
 
 ## Usage
 
@@ -48,13 +54,13 @@ WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
   and the video gets corrupted whenever an X client repaints. Run it from a
   text console, or use `-f` to play anyway.
 - When it exits while X is running, the player runs `xrefresh` so that the
-  desktop is repainted (`WSFB_REFRESH_DELAY_MS`, `WSFB_REFRESH_COUNT` tune this)
+  desktop is repainted (`WSFB_REFRESH_DELAY_MS`, `WSFB_REFRESH_COUNT` tune this).
   This does not repaint everything when the window manager uses **compositing**
   (for example MATE's marco): only part of the desktop comes back. Turn the compositor
   off, e.g. `gsettings set org.mate.Marco.general compositing-manager false`, or run
-  `xrefresh` yourself after the player exits..
-- If another program already draws on the screen in DUMBFB mode (for example `mlterm-wscons`
-  on wscons), the player keeps a copy of the screen and puts it back on exit instead of
+  `xrefresh` yourself after the player exits.
+- If another program already draws on the screen in DUMBFB mode (for example `mlterm-wscons`),
+  the player keeps a copy of the screen and puts it back on exit instead of
   switching to the text console. While the video plays that program must not draw, or the
   video breaks: `contrib/play-suspend.sh VIDEO [PROCESS]` stops it (`SIGSTOP`, default
   `mlterm-wscons`) during playback and continues it afterwards (useful from cron or ssh; a
@@ -74,15 +80,41 @@ WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
   (e.g. `/dev/ttyE1`) while X runs on `ttyE0` still corrupts the video and may leave
   the desktop black after exit even after `xrefresh`. Stop X instead.
 
+### Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WSFB_DEV` | `/dev/ttyE0`, then `/dev/fb0` | display device |
+| `WSFB_STRETCH` | 0 | 1: stretch the video to the whole screen (no aspect ratio) |
+| `WSFB_NOSCALE` | 0 | 1: show the video 1:1, centered, without scaling |
+| `WSFB_SCALER` | 1 | 0: use libswscale instead of the own scaler |
+| `WSFB_SWS_THREADS` | 2 | threads for scaling (0 = one per CPU) |
+| `WSFB_THREADS` | 0 | decoder threads (0 = auto) |
+| `WSFB_LOW_DELAY` | 0 | 1: set `AV_CODEC_FLAG_LOW_DELAY` (turns frame threading off) |
+| `WSFB_LATE_MS` | 66 | a frame later than this is dropped |
+| `WSFB_MAX_DROP` | 3 | most frames dropped in a row (0 = never drop) |
+| `WSFB_STATS` | 0 | 1: print the time spent in scaling at the end |
+| `WSFB_REFRESH_DELAY_MS` | 300 | wait before `xrefresh` after leaving DUMBFB |
+| `WSFB_REFRESH_COUNT` | 1 | number of `xrefresh` runs |
+
 ### Pixel Format Option (for amd64 / x86 framebuffers)
 
 If screen distortion or incorrect colors occur (e.g., on `amd64` GPUs), specify the pixel format explicitly:
 
 ``` bash
 ./wsfb-player /path/to/video.mp4 rgb0
-# Supported options: bgr0 (default), rgb0, 0rgb
+# Supported options: bgr0 (default on little-endian), 0rgb (default on big-endian), rgb0
 
 ```
+
+## Documentation
+
+- `CHANGES.md`: changes per version.
+- `eval/PLAN.md`: background, evaluation history, roadmap and the list of fixed issues.
+- `eval/TEST-*.md`: test procedures and the results measured on the hardware, one file per problem.
+- `contrib/play-suspend.sh`: play while another program that draws on the screen is stopped.
+- `docs/`: slides of the talk at Open Source Conference (`osc-slides.md` for Marp,
+  `osc-slides.rst` for reST; `make slides` writes `docs/osc-slides.html` with Marp CLI).
 
 ## License
 

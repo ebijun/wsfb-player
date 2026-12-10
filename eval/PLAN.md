@@ -13,6 +13,7 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
   - Adaptive frame skipping handles delayed frames gracefully.
 - **armv7 (Raspberry Pi 2 / 3)**:
   - Multi-threaded decoding (`thread_count = 4`) and NEON flags improve throughput (~9.4 FPS for 720p, higher for 480p).
+  - Raspberry Pi 3, 1280x720 shown on 1920x1080: libswscale 94 ms per frame (about 10 FPS), own scaler with 2 threads 19.7 ms (30 FPS, no frame dropped); see `eval/TEST-render-speed.md` and `docs/speedup.svg`.
 
 ## 3. Evaluation Tools in `eval/`
 - `eval_cpu_decode.c`: Benchmark pure FFmpeg decoding throughput.
@@ -21,12 +22,12 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
 ## 4. Roadmap & Future Scope
 
 ### Short-Term Goals (Application Layer)
-- [ ] **Multi-Architecture & Display Compatibility**:
+- [x] **Multi-Architecture & Display Compatibility** (done: `WSDISPLAYIO_LINEBYTES` and the pixel format option were in v1.1.0, NEON detection in `fix/neon-detection`):
   - Exclude `-mfpu=neon` on `aarch64` targets in `Makefile` (NEON is standard in ARMv8).
   - Support `WSDISPLAYIO_LINEBYTES` ioctl in `wsfb_player.c` for accurate stride calculation on x86/amd64 graphics chips.
   - Allow CLI selection of destination pixel formats (`rgb0`, `bgr0`, `0rgb`) to resolve screen corruption on non-standard framebuffers.
 - [ ] **Audio Support**: Implement `/dev/audio` (or `/dev/sound0`) PCM output using `libswresample` with Audio-Master-Clock A/V synchronization.
-- [ ] **Endianness Verification**: Verify Big-Endian color output (`AV_PIX_FMT_0RGB`) on PowerPC architectures (e.g., Nintendo Wii U).
+- [x] **Endianness Verification**: Verify Big-Endian color output (`AV_PIX_FMT_0RGB`) on PowerPC architectures (e.g., Nintendo Wii U). Done: colours are correct with the own scaler on the Wii U, 1:1 and scaled (`eval/TEST-render-speed.md` section 9).
 - [x] **Speed up color conversion and framebuffer output**:
   - With frame threading the Raspberry Pi 3 (4 cores) reaches only about 9.7 FPS for 1280x720 although the stream is 30 FPS (`eval/TEST-threading.md`), and 4 or 5 decoder threads give the same result.
   - Measured indirectly (`eval/TEST-frame-drop.md` section 6): on the RPi 3 converting and writing one 1920x1080 frame costs about 88 ms on the main thread, against about 2 ms for the decode wait, so the displayed rate is limited to about 11 FPS.
