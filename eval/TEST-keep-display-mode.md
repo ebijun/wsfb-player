@@ -52,6 +52,7 @@ Run the commands inside the mlterm window (not through ssh or X).
 
 Please report for each step: OK / what was seen.
 
-### Result
+### Result (build `8b7aff5`), 2026-12-10
 
-(to be filled in)
+Run with mlterm (wscons) and its background picture: works, the window and the
+background are kept after the player exits. Details per step were not reported one by one.
