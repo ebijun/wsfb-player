@@ -53,6 +53,13 @@ typedef struct {
 	size_t map_size;
 	struct wsdisplay_fbinfo fbinfo;
 	int stride;
+	/*
+	 * Another program (e.g. mlterm on wscons) may already draw on this
+	 * screen in DUMBFB mode.  Switching to EMUL on exit would make the
+	 * kernel redraw its text console and wipe that picture, so in that
+	 * case the mode is left alone and the pixels are put back from a copy.
+	 */
+	uint8_t *saved;
 } WSFBContext;
 
 static WSFBContext g_ws = { .fd = -1 };
@@ -119,21 +126,52 @@ static int init_wsfb(WSFBContext *ws) {
 		return -1;
 	}
 
-	int mode = WSDISPLAYIO_MODE_DUMBFB;
-	if (ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode) < 0) {
-		perror("ioctl WSDISPLAYIO_SMODE failed");
-		close(ws->fd);
-		return -1;
+	int mode = WSDISPLAYIO_MODE_EMUL;
+	int was_dumbfb = 0;
+
+	if (ioctl(ws->fd, WSDISPLAYIO_GMODE, &mode) >= 0 &&
+	    mode == WSDISPLAYIO_MODE_DUMBFB)
+		was_dumbfb = 1;
+
+	ws->map_size = (size_t)ws->stride * ws->fbinfo.height;
+	if (was_dumbfb) {
+		/* keep a copy of the picture that is on the screen now */
+		ws->saved = malloc(ws->map_size);
+		if (ws->saved == NULL) {
+			fprintf(stderr, "Warning: not enough memory to keep the "
+			    "current screen, it will not be restored\n");
+			was_dumbfb = 0;
+		}
 	}
 
-	ws->map_size = ws->stride * ws->fbinfo.height;
+	if (!was_dumbfb) {
+		mode = WSDISPLAYIO_MODE_DUMBFB;
+		if (ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode) < 0) {
+			perror("ioctl WSDISPLAYIO_SMODE failed");
+			close(ws->fd);
+			ws->fd = -1;
+			return -1;
+		}
+	}
+
 	ws->map = mmap(NULL, ws->map_size, PROT_READ | PROT_WRITE, MAP_SHARED, ws->fd, 0);
 	if (ws->map == MAP_FAILED) {
 		perror("mmap failed");
-		mode = WSDISPLAYIO_MODE_EMUL;
-		ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode);
+		if (!was_dumbfb) {
+			mode = WSDISPLAYIO_MODE_EMUL;
+			ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode);
+		}
+		free(ws->saved);
+		ws->saved = NULL;
 		close(ws->fd);
+		ws->fd = -1;
 		return -1;
+	}
+
+	if (was_dumbfb) {
+		memcpy(ws->saved, ws->map, ws->map_size);
+		printf("The screen is already in DUMBFB mode (another program draws on it): "
+		    "it is restored on exit\n");
 	}
 
 	return 0;
@@ -302,13 +340,21 @@ static void refresh_x(void) {
 
 static void cleanup_wsfb(WSFBContext *ws) {
 	if (ws->map && ws->map != MAP_FAILED) {
-		memset(ws->map, 0, ws->map_size);
+		if (ws->saved != NULL)
+			memcpy(ws->map, ws->saved, ws->map_size);
+		else
+			memset(ws->map, 0, ws->map_size);
 		munmap(ws->map, ws->map_size);
 		ws->map = NULL;
 	}
 	if (ws->fd >= 0) {
-		int mode = WSDISPLAYIO_MODE_EMUL;
-		ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode);
+		/* leave DUMBFB only if this program was the one that entered it */
+		if (ws->saved == NULL) {
+			int mode = WSDISPLAYIO_MODE_EMUL;
+			ioctl(ws->fd, WSDISPLAYIO_SMODE, &mode);
+		}
+		free(ws->saved);
+		ws->saved = NULL;
 		close(ws->fd);
 		ws->fd = -1;
 		refresh_x();
