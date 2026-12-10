@@ -114,7 +114,8 @@ If screen distortion or incorrect colors occur (e.g., on `amd64` GPUs), specify 
 - `eval/TEST-*.md`: test procedures and the results measured on the hardware, one file per problem.
 - `contrib/play-suspend.sh`: play while another program that draws on the screen is stopped.
 - `docs/`: slides of the talk at Open Source Conference (`osc-slides.md` for Marp,
-  `osc-slides.rst` for reST; `make slides` writes `docs/osc-slides.html` with Marp CLI).
+  `osc-slides.rst` for reST; `make slides` writes `docs/osc-slides.html` and `make slides-pptx` writes
+  `docs/osc-slides.pptx` with Marp CLI).
 
 ## License
 

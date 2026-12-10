@@ -34,7 +34,7 @@ clean:
 
 # 発表スライド (Marp) を HTML に書き出す: make slides
 # Node.js (npx) が必要。ビルドの既定ターゲットには含まれない。
-#   make slides MARP="marp"      # marp-cli をインストール済みの場合
+#   make slides MARP="marp"      # marp-cli をインストール済みの場合 (slides-pptx も同じ)
 MARP ?= npx @marp-team/marp-cli
 SLIDES = docs/osc-slides
 
@@ -43,8 +43,19 @@ slides: ${SLIDES}.html
 ${SLIDES}.html: ${SLIDES}.md
 	${MARP} ${SLIDES}.md --html -o ${SLIDES}.html
 
-clean-slides:
-	rm -f ${SLIDES}.html
+# PowerPoint 形式: make slides-pptx
+# 各スライドが画像になる (PowerPoint 上では文字を編集できない)。
+# 編集できる形にするには: make slides-pptx MARP_PPTX_OPT=--pptx-editable
+# (実験的な機能で LibreOffice が必要。表やグラフの見た目が崩れることがある)
+MARP_PPTX_OPT ?= --pptx
 
-.PHONY: all clean slides clean-slides
+slides-pptx: ${SLIDES}.pptx
+
+${SLIDES}.pptx: ${SLIDES}.md docs/speedup.svg
+	${MARP} ${SLIDES}.md ${MARP_PPTX_OPT} --allow-local-files -o ${SLIDES}.pptx
+
+clean-slides:
+	rm -f ${SLIDES}.html ${SLIDES}.pptx
+
+.PHONY: all clean slides slides-pptx clean-slides
 
