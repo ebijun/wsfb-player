@@ -1,6 +1,6 @@
 # Changes
 
-## 1.2.0 (not tagged yet)
+## 1.2.0 (2026-12-10)
 
 Changes since v1.1.0. Measured results and test procedures are in `eval/`.
 
