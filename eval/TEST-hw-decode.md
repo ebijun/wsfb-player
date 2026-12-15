@@ -82,6 +82,32 @@ for i in $(seq 1 30); do WSFB_HWDEC=1 ./wsfb-player short.mp4 >/dev/null 2>&1; e
 
 確認: 短い動画を 30 回連続で再生して、ハングも segfault も出ないこと。
 
+## 7. 原因の特定 (raspberrypi-userland のバグ)
+
+クラッシュ (約 4-8%) とハングの原因は、wsfb-player ではなく raspberrypi-userland の
+`interface/vchiq_arm/vchiq_lib.c` にある。
+
+- `alloc_msgbuf()` / `free_msgbuf()` は、メッセージ用バッファの空きリスト (`free_msgbufs`) を
+  ファイル全体の `static VCOS_MUTEX_T vchiq_lib_mutex` で守る。
+- このミューテックスは作られない。`vchiq_lib_init()` の中に同名の関数内 static があり、
+  `vcos_mutex_create()` はそちらに対して呼ばれる。
+- Linux ではゼロのミューテックスがそのまま有効なので、問題にならない。
+  NetBSD の `pthread_mutex_lock` は先にマジック値 (0x33330003) を調べ、ゼロなら
+  何もロックせずに `EINVAL` を返す (診断メッセージも出ない)。
+- 結果として空きリストが保護されず、完了通知のスレッドと解放を行うスレッドが
+  同時に触って、リストが壊れる。メッセージ数に比例して確率が上がる
+  (1 フレームごとに渡す wsfb-player は、`hello_video` よりメッセージが約 10 倍多い)。
+
+確認した事実:
+- コアの空きリスト先頭 (`libvchiq_arm.so` + 0x8538) = 0x45057009 (壊れた値)。
+  クラッシュは 2 回とも同じ値で、同じ命令 (+0x53a8)。
+- ミューテックス (+0x851c, 28 バイト) は全部 0。作られた別のミューテックスにはマジック値がある。
+- 試験プログラム: ゼロの `pthread_mutex_t` に対して `pthread_mutex_lock` = 22 (EINVAL)。
+- `hello_video` は 50 回問題なし (メッセージが少ない)。
+
+対策: `vchiq_lib_init()` 内の `static VCOS_MUTEX_T vchiq_lib_mutex;` を削除する
+(ファイル全体の変数が `vcos_mutex_create` される)。pkgsrc のパッチ、upstream への報告の候補。
+
 ## 結果
 
 (実機の結果をここに記録する)
