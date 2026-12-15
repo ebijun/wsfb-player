@@ -152,7 +152,7 @@ set_display_region(HW *h, int stretch)
 static int
 feed(HW *h, const uint8_t *data, int size, int64_t pts_us)
 {
-	OMX_BUFFERFLAGTYPE flags;
+	OMX_U32 flags;
 
 	while (size > 0) {
 		OMX_BUFFERHEADERTYPE *buf;
