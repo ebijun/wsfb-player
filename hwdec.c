@@ -48,6 +48,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavcodec/bsf.h>
@@ -383,6 +384,21 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 	printf("\n=== Hardware Playback Finished ===\n");
 	printf("Packets Sent    : %ld\n", npackets);
 	printf("Total Elapsed   : %.2f sec\n", now_sec() - t0);
+
+	/*
+	 * Playback is over.  Tearing the components down (state transitions,
+	 * freeing the handles) races with a worker thread of libvchiq_arm
+	 * of the 2017 userland and crashed about once in 13 runs, after the
+	 * video had been shown completely.  Closing /dev/vchiq at process
+	 * exit makes the GPU release the components and the dispmanx layer
+	 * anyway, so leave at once.  WSFB_HWDEC_CLEAN=1 does the orderly
+	 * teardown below (for debugging).
+	 */
+	if (getenv("WSFB_HWDEC_CLEAN") == NULL) {
+		fflush(stdout);
+		fflush(stderr);
+		_exit(status == 0 ? 0 : 1);
+	}
 
 	/* the renderer must be flushed so that the decoder can stop */
 	if (h.settings_changed)

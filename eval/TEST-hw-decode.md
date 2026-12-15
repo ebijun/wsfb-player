@@ -54,6 +54,22 @@ WSFB_HWDEC=1 ./wsfb-player 720p.mp4      # GPU
 - H.264 以外 (例: MPEG-4, VP9) や 10bit の動画: メッセージが出て、ソフトウェアで再生される
 - `WSFB_HWDEC` を付けない: これまでと同じ動作
 
+## 5. 終了時のクラッシュ (調査済み)
+
+まれに (約 1/13) 再生の後、終了時に segfault した。バックトレースでは、落ちるスレッドは
+`libvchiq_arm.so` 内部のワーカースレッドで、メインスレッドは
+`ilclient_state_transition` (コンポーネントの後始末) の最中だった。
+映像は最後まで出ている。userland (2017 年版) の競合と考えられる。
+
+対策: 再生が終わったら後始末をせずに `_exit` する (`/dev/vchiq` を閉じると GPU 側で片付く)。
+従来の後始末を通すには `WSFB_HWDEC_CLEAN=1`。
+
+確認: 短い動画を 30 回連続で再生して、segfault (exit=139) が出ないこと。
+
+```
+for i in $(seq 1 30); do WSFB_HWDEC=1 ./wsfb-player short.mp4 >/dev/null 2>&1; echo "run $i exit=$?"; done
+```
+
 ## 結果
 
 (実機の結果をここに記録する)
