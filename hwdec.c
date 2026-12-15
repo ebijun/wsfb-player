@@ -147,6 +147,47 @@ set_display_region(HW *h, int stretch)
 }
 
 /*
+ * Get a free input buffer of the decoder.  Never block in ilclient: the
+ * decoder stops taking data once it has its output port ready but
+ * unconnected, so while waiting for a buffer the "port settings changed"
+ * event must be looked at, or both sides wait for each other.
+ * Returns NULL with *err = 1 when interrupted, -1 on error or stall.
+ */
+static OMX_BUFFERHEADERTYPE *
+get_buffer(HW *h, int *err)
+{
+	OMX_BUFFERHEADERTYPE *buf;
+	double t0 = now_sec();
+
+	*err = 0;
+	for (;;) {
+		if (!h->settings_changed &&
+		    ilclient_remove_event(h->decode, OMX_EventPortSettingsChanged,
+		    PORT_DEC_OUT, 0, 0, 1) == 0) {
+			if (setup_render_tunnels(h) != 0) {
+				*err = -1;
+				return NULL;
+			}
+		}
+		buf = ilclient_get_input_buffer(h->decode, PORT_DEC_IN, 0);
+		if (buf != NULL)
+			return buf;
+		if (*h->quit) {
+			*err = 1;
+			return NULL;
+		}
+		if (now_sec() - t0 > 5.0) {
+			fprintf(stderr, "hwdec: the decoder returns no buffer "
+			    "for 5 s (settings_changed=%d): stalled\n",
+			    h->settings_changed);
+			*err = -1;
+			return NULL;
+		}
+		usleep(1000);
+	}
+}
+
+/*
  * Send one access unit to the decoder, split into as many OpenMAX
  * buffers as needed.  pts_us < 0: no timestamp.
  */
@@ -157,19 +198,12 @@ feed(HW *h, const uint8_t *data, int size, int64_t pts_us)
 
 	while (size > 0) {
 		OMX_BUFFERHEADERTYPE *buf;
-		int n;
+		int n, err;
 
-		buf = ilclient_get_input_buffer(h->decode, PORT_DEC_IN, 1);
+
+		buf = get_buffer(h, &err);
 		if (buf == NULL)
-			return -1;
-
-		/* the decoder reports its output format after some data */
-		if (!h->settings_changed &&
-		    ilclient_remove_event(h->decode, OMX_EventPortSettingsChanged,
-		    PORT_DEC_OUT, 0, 0, 1) == 0) {
-			if (setup_render_tunnels(h) != 0)
-				return -2;
-		}
+			return err;
 
 		n = size;
 		if ((unsigned)n > buf->nAllocLen)
@@ -338,6 +372,8 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 				    &npackets);
 
 				av_packet_unref(out);
+				if (r > 0)
+					break;		/* interrupted */
 				if (r != 0) {
 					fprintf(stderr, "hwdec: error while "
 					    "decoding (%d)\n", r);
@@ -361,8 +397,8 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 	}
 
 	if (h.settings_changed || status != 0 || *quit) {
-		OMX_BUFFERHEADERTYPE *buf =
-		    ilclient_get_input_buffer(h.decode, PORT_DEC_IN, 1);
+		int err;
+		OMX_BUFFERHEADERTYPE *buf = get_buffer(&h, &err);
 
 		if (buf != NULL) {
 			buf->nOffset = 0;
