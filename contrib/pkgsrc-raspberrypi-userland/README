@@ -1,0 +1,12 @@
+Fix for misc/raspberrypi-userland (20170109) on NetBSD.
+
+The free list of vchiq message buffers is guarded by a mutex that is never
+created, which makes OpenMAX IL programs (wsfb-player with WSFB_HWDEC=1)
+crash or hang once in about 10-25 runs.  See eval/TEST-hw-decode.md, section 7.
+
+Install:
+  cp patch-interface_vchiq__arm_vchiq__lib.c \
+     /usr/pkgsrc/misc/raspberrypi-userland/patches/
+  cd /usr/pkgsrc/misc/raspberrypi-userland
+  make makepatchsum
+  make clean && make && make replace
