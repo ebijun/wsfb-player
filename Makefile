@@ -1,5 +1,5 @@
 PROG = wsfb-player
-SRCS = wsfb_player.c nn_scale.c
+SRCS = wsfb_player.c nn_scale.c hwdec.c
 
 PREFIX ?= /usr/pkg
 CFLAGS ?= -O2
@@ -24,10 +24,50 @@ LDFLAGS_OPT = -L${PREFIX}/lib/ffmpeg7 -Wl,-R${PREFIX}/lib/ffmpeg7 \
 
 LIBS = -pthread -lavformat -lavcodec -lswscale -lavutil
 
+OBJS = wsfb_player.o nn_scale.o hwdec.o
+EXTRA_DEFS =
+
+# Raspberry Pi の GPU による H.264 ハードウェアデコード (任意)。
+# pkgsrc の misc/raspberrypi-userland が入っていれば自動で有効になる。
+# 使わないときは: make WITH_HWDEC=no
+# ilclient のソースは userland のパッケージに付属するものを使う。
+WITH_HWDEC ?= yes
+ILCLIENT ?= ${PREFIX}/src/hello_pi/libs/ilclient
+
+.if ${WITH_HWDEC} != "no" && exists(${PREFIX}/include/bcm_host.h) && exists(${ILCLIENT}/ilclient.c)
+HWDEC = yes
+OBJS += ilclient.o ilcore.o
+EXTRA_DEFS = -DWSFB_HWDEC
+HW_CFLAGS = -DSTANDALONE -D__STDC_CONSTANT_MACROS -D__STDC_LIMIT_MACROS \
+ -DTARGET_POSIX -D_LINUX -D_REENTRANT -DHAVE_LIBOPENMAX=2 -DOMX \
+ -DOMX_SKIP64BIT -DUSE_EXTERNAL_OMX -DHAVE_LIBBCM_HOST \
+ -DUSE_EXTERNAL_LIBBCM_HOST -DUSE_VCHIQ_ARM -Wno-deprecated-declarations
+HW_INCLUDES = -I${PREFIX}/include/interface/vcos/pthreads \
+ -I${PREFIX}/include/interface/vmcs_host/linux -I${ILCLIENT}
+LIBS += -lopenmaxil -lbcm_host -lvcos -lvchiq_arm
+.endif
+
 all: ${PROG}
 
-${PROG}: ${SRCS}
-	${CC} ${CFLAGS} ${INCLUDES} ${LDFLAGS_OPT} ${SRCS} -o ${PROG} ${LIBS}
+${PROG}: ${OBJS}
+	${CC} ${CFLAGS} ${LDFLAGS_OPT} ${OBJS} -o ${PROG} ${LIBS}
+
+wsfb_player.o: wsfb_player.c hwdec.h nn_scale.h
+	${CC} ${CFLAGS} ${INCLUDES} -c wsfb_player.c
+
+nn_scale.o: nn_scale.c nn_scale.h
+	${CC} ${CFLAGS} ${INCLUDES} -c nn_scale.c
+
+hwdec.o: hwdec.c hwdec.h
+	${CC} ${CFLAGS} ${INCLUDES} ${EXTRA_DEFS} ${HW_CFLAGS} ${HW_INCLUDES} -c hwdec.c
+
+.if defined(HWDEC)
+ilclient.o: ${ILCLIENT}/ilclient.c
+	${CC} ${CFLAGS} -fPIC ${INCLUDES} ${HW_CFLAGS} ${HW_INCLUDES} -c ${ILCLIENT}/ilclient.c
+
+ilcore.o: ${ILCLIENT}/ilcore.c
+	${CC} ${CFLAGS} -fPIC ${INCLUDES} ${HW_CFLAGS} ${HW_INCLUDES} -c ${ILCLIENT}/ilcore.c
+.endif
 
 clean:
 	rm -f ${PROG} *.o
