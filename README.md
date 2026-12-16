@@ -2,13 +2,14 @@
 
 A lightweight, zero-dependency video player for NetBSD's `wsdisplay` / `wsfb` framebuffer.
 
-`wsfb-player` uses **FFmpeg** for decoding and renders frames directly into NetBSD's native `/dev/ttyE0` or `/dev/fb0` framebuffer memory map (`WSDISPLAYIO_MODE_DUMBFB`), bypassing X11, Wayland, and legacy OpenMAX APIs.
+`wsfb-player` uses **FFmpeg** for decoding and renders frames directly into NetBSD's native `/dev/ttyE0` or `/dev/fb0` framebuffer memory map (`WSDISPLAYIO_MODE_DUMBFB`), bypassing X11 and Wayland.  On a Raspberry Pi it can optionally decode H.264 on the GPU (see *Hardware decoding on the Raspberry Pi*).
 
 ## Features
 
 - **Direct Framebuffer Rendering**: Renders directly to NetBSD `wsdisplay` (`/dev/ttyE0` / `/dev/fb0`).
 - **FFmpeg 7 Support**: H.264 decoding with frame threading.
 - **Fast scaling**: an own multi-threaded nearest-neighbour scaler (YUV420P to 32 bpp) shows a 1280x720 video on a 1920x1080 area at 30 FPS on a Raspberry Pi 3.
+- **Hardware H.264 decoding (optional, Raspberry Pi)**: `WSFB_HWDEC=1` decodes and scales on the VideoCore GPU through OpenMAX IL; the CPU load is almost zero.
 - **Aspect ratio kept**: scaled to fit and centered, with black bars.
 - **Adaptive Frame Synchronization**: a late frame is dropped (at most 3 in a row) so that playback keeps up with the clock on lower-spec hardware (Raspberry Pi 1/2/3, Wii U).
 - **Safe exit**: restores the console on `Ctrl+C` or `SIGTERM`, repaints a running X desktop and keeps the screen of a program that was already drawing (for example `mlterm-wscons`).
@@ -93,9 +94,34 @@ WSFB_DEV=/dev/ttyE1 ./wsfb-player /path/to/video.mp4
 | `WSFB_LOW_DELAY` | 0 | 1: set `AV_CODEC_FLAG_LOW_DELAY` (turns frame threading off) |
 | `WSFB_LATE_MS` | 66 | a frame later than this is dropped |
 | `WSFB_MAX_DROP` | 3 | most frames dropped in a row (0 = never drop) |
+| `WSFB_HWDEC` | 0 | 1: decode H.264 on the Raspberry Pi GPU (needs `raspberrypi-userland`, see below) |
 | `WSFB_STATS` | 0 | 1: print the time spent in scaling at the end |
 | `WSFB_REFRESH_DELAY_MS` | 300 | wait before `xrefresh` after leaving DUMBFB |
 | `WSFB_REFRESH_COUNT` | 1 | number of `xrefresh` runs |
+
+### Hardware decoding on the Raspberry Pi
+
+With `misc/raspberrypi-userland` installed, `make` also builds an OpenMAX IL
+path (it is skipped when the package or its `ilclient` sources under
+`/usr/pkg/src/hello_pi/libs/ilclient` are missing; `make WITH_HWDEC=no` turns it off):
+
+```
+WSFB_HWDEC=1 ./wsfb-player video.mp4      # as root: /dev/vchiq is root only
+```
+
+- H.264, 8-bit 4:2:0, up to 1920x1088.  Other streams fall back to the software path.
+- The picture is shown on a dispmanx layer above the console: the wscons frame
+  buffer is not used, so an X server or `mlterm-wscons` may keep running.
+  The aspect ratio is kept (`WSFB_STRETCH=1` fills the screen).
+- On a Raspberry Pi 3 a 720p video plays at its frame rate with about 0.3 % CPU.
+
+**Patch needed.**  `raspberrypi-userland-20170109` has a bug that makes
+OpenMAX programs crash or hang in about one run out of 10-25 on NetBSD: the
+mutex that protects the free message buffers of `libvchiq_arm` is never
+created, and NetBSD's `pthread_mutex_lock()` rejects a zero-filled mutex
+(Linux accepts it).  Apply
+`contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c`
+(see the README there).  With the patch, 200 runs in a row (100 with an early exit, 100 with the orderly teardown that is now the default) were clean.
 
 ### Pixel Format Option (for amd64 / x86 framebuffers)
 

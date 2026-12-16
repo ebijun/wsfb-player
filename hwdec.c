@@ -73,8 +73,6 @@ typedef struct {
 	TUNNEL_T tunnel[4];
 	int settings_changed;	/* decoder output known, tunnels set up */
 	int first;		/* next buffer is the first one */
-	int batch;		/* pack data into full buffers, no timestamps */
-	OMX_BUFFERHEADERTYPE *cur;	/* buffer being filled (batch mode) */
 	volatile sig_atomic_t *quit;
 } HW;
 
@@ -235,56 +233,6 @@ feed(HW *h, const uint8_t *data, int size, int64_t pts_us)
 	return 0;
 }
 
-/*
- * Batch mode (WSFB_HWDEC_BATCH=1): what hello_video does.  Fill each
- * buffer completely and send it without timestamps, so far fewer
- * messages go to the GPU than with one buffer per frame.
- */
-static int
-send_batch(HW *h)
-{
-	OMX_BUFFERHEADERTYPE *buf = h->cur;
-
-	h->cur = NULL;
-	buf->nOffset = 0;
-	buf->nTimeStamp = make_ticks(0);
-	if (h->first) {
-		buf->nFlags = OMX_BUFFERFLAG_STARTTIME;
-		h->first = 0;
-	} else {
-		buf->nFlags = OMX_BUFFERFLAG_TIME_UNKNOWN;
-	}
-	if (OMX_EmptyThisBuffer(ILC_GET_HANDLE(h->decode), buf) != OMX_ErrorNone)
-		return -1;
-	return 0;
-}
-
-static int
-feed_batch(HW *h, const uint8_t *data, int size)
-{
-	while (size > 0) {
-		int n, err;
-
-		if (h->cur == NULL) {
-			h->cur = get_buffer(h, &err);
-			if (h->cur == NULL)
-				return err;
-			h->cur->nFilledLen = 0;
-		}
-		n = (int)(h->cur->nAllocLen - h->cur->nFilledLen);
-		if (n > size)
-			n = size;
-		memcpy(h->cur->pBuffer + h->cur->nFilledLen, data, (size_t)n);
-		h->cur->nFilledLen += (OMX_U32)n;
-		data += n;
-		size -= n;
-		if (h->cur->nFilledLen == h->cur->nAllocLen &&
-		    send_batch(h) != 0)
-			return -1;
-	}
-	return 0;
-}
-
 /* returns -1 on error, else the number of packets sent */
 static int
 feed_packet(HW *h, AVPacket *p, AVRational tb, long *npackets)
@@ -295,10 +243,7 @@ feed_packet(HW *h, AVPacket *p, AVRational tb, long *npackets)
 
 	if (ts != AV_NOPTS_VALUE)
 		us = av_rescale_q(ts, tb, (AVRational){1, 1000000});
-	if (h->batch)
-		r = feed_batch(h, p->data, p->size);
-	else
-		r = feed(h, p->data, p->size, us);
+	r = feed(h, p->data, p->size, us);
 	if (r == 0)
 		(*npackets)++;
 	return r;
@@ -324,7 +269,6 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 	memset(&h, 0, sizeof(h));
 	h.quit = quit;
 	h.first = 1;
-	h.batch = getenv("WSFB_HWDEC_BATCH") != NULL;
 
 	/*
 	 * The decoder wants an Annex B byte stream; mp4 and mkv carry the
@@ -443,10 +387,6 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 			break;
 	}
 
-	/* batch mode: the last, partly filled buffer */
-	if (h.cur != NULL && send_batch(&h) != 0)
-		status = -2;
-
 	/* a very short stream may not have reported its size yet */
 	if (status == 0 && !*quit && !h.settings_changed) {
 		if (ilclient_wait_for_event(h.decode,
@@ -478,24 +418,8 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 		    ILCLIENT_BUFFER_FLAG_EOS, -1);
 
 	printf("\n=== Hardware Playback Finished ===\n");
-	printf("Feed Mode       : %s\n", h.batch ? "batch (full buffers, no timestamps)" : "one buffer per frame (timestamps)");
 	printf("Packets Sent    : %ld\n", npackets);
 	printf("Total Elapsed   : %.2f sec\n", now_sec() - t0);
-
-	/*
-	 * Playback is over.  Tearing the components down (state transitions,
-	 * freeing the handles) races with a worker thread of libvchiq_arm
-	 * of the 2017 userland and crashed about once in 13 runs, after the
-	 * video had been shown completely.  Closing /dev/vchiq at process
-	 * exit makes the GPU release the components and the dispmanx layer
-	 * anyway, so leave at once.  WSFB_HWDEC_CLEAN=1 does the orderly
-	 * teardown below (for debugging).
-	 */
-	if (getenv("WSFB_HWDEC_CLEAN") == NULL) {
-		fflush(stdout);
-		fflush(stderr);
-		_exit(status == 0 ? 0 : 1);
-	}
 
 	/* the renderer must be flushed so that the decoder can stop */
 	if (h.settings_changed)
