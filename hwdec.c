@@ -76,6 +76,17 @@ typedef struct {
 	volatile sig_atomic_t *quit;
 } HW;
 
+/* an opaque black full-screen layer below the video (letterbox bars) */
+typedef struct {
+	DISPMANX_DISPLAY_HANDLE_T display;
+	DISPMANX_RESOURCE_HANDLE_T res;
+	DISPMANX_ELEMENT_HANDLE_T elem;
+	int active;
+} BG;
+
+#define LAYER_VIDEO	1
+#define LAYER_BLACK	-1
+
 int
 hwdec_supported(const AVCodecParameters *par)
 {
@@ -127,6 +138,67 @@ setup_render_tunnels(HW *h)
 	return 0;
 }
 
+/*
+ * The video layer only covers the picture: outside it the layers below
+ * (the X desktop or the text console) would show through.  Put a black
+ * layer under the video, like the black bars of the software path.
+ */
+static void
+bg_create(BG *bg)
+{
+	VC_RECT_T src, dst, px;
+	VC_DISPMANX_ALPHA_T alpha;
+	DISPMANX_UPDATE_HANDLE_T up;
+	uint32_t w, h, img, black = 0;
+
+	memset(bg, 0, sizeof(*bg));
+	if (graphics_get_display_size(0, &w, &h) < 0)
+		goto fail;
+	bg->display = vc_dispmanx_display_open(0);
+	if (bg->display == DISPMANX_NO_HANDLE)
+		goto fail;
+	bg->res = vc_dispmanx_resource_create(VC_IMAGE_RGBA32, 1, 1, &img);
+	if (bg->res == DISPMANX_NO_HANDLE)
+		goto fail;
+	vc_dispmanx_rect_set(&px, 0, 0, 1, 1);
+	vc_dispmanx_resource_write_data(bg->res, VC_IMAGE_RGBA32, 4, &black, &px);
+	vc_dispmanx_rect_set(&src, 0, 0, 1 << 16, 1 << 16);
+	vc_dispmanx_rect_set(&dst, 0, 0, w, h);
+	memset(&alpha, 0, sizeof(alpha));
+	alpha.flags = DISPMANX_FLAGS_ALPHA_FIXED_ALL_PIXELS;
+	alpha.opacity = 255;
+	up = vc_dispmanx_update_start(0);
+	bg->elem = vc_dispmanx_element_add(up, bg->display, LAYER_BLACK, &dst,
+	    bg->res, &src, DISPMANX_PROTECTION_NONE, &alpha, NULL,
+	    DISPMANX_NO_ROTATE);
+	vc_dispmanx_update_submit_sync(up);
+	if (bg->elem != DISPMANX_NO_HANDLE) {
+		bg->active = 1;
+		return;
+	}
+fail:
+	fprintf(stderr, "hwdec: could not create the black background "
+	    "(the bars show what is below the video)\n");
+}
+
+static void
+bg_destroy(BG *bg)
+{
+	DISPMANX_UPDATE_HANDLE_T up;
+
+	if (bg->active) {
+		up = vc_dispmanx_update_start(0);
+		vc_dispmanx_element_remove(up, bg->elem);
+		vc_dispmanx_update_submit_sync(up);
+		bg->active = 0;
+	}
+	if (bg->res != 0 && bg->res != DISPMANX_NO_HANDLE)
+		vc_dispmanx_resource_delete(bg->res);
+	if (bg->display != 0 && bg->display != DISPMANX_NO_HANDLE)
+		vc_dispmanx_display_close(bg->display);
+	memset(bg, 0, sizeof(*bg));
+}
+
 /* Keep the aspect ratio (letterbox) or fill the screen. */
 static void
 set_display_region(HW *h, int stretch)
@@ -138,8 +210,9 @@ set_display_region(HW *h, int stretch)
 	dr.nVersion.nVersion = OMX_VERSION;
 	dr.nPortIndex = PORT_RENDER_IN;
 	dr.set = (OMX_DISPLAYSETTYPE)(OMX_DISPLAY_SET_FULLSCREEN |
-	    OMX_DISPLAY_SET_MODE);
+	    OMX_DISPLAY_SET_MODE | OMX_DISPLAY_SET_LAYER);
 	dr.fullscreen = OMX_TRUE;
+	dr.layer = LAYER_VIDEO;
 	dr.mode = stretch ? OMX_DISPLAY_MODE_FILL : OMX_DISPLAY_MODE_LETTERBOX;
 	if (OMX_SetConfig(ILC_GET_HANDLE(h->render),
 	    OMX_IndexConfigDisplayRegion, &dr) != OMX_ErrorNone)
@@ -260,6 +333,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 	AVBSFContext *bsf = NULL;
 	AVPacket *pkt = NULL, *out = NULL;
 	HW h;
+	BG bg;
 	int status = -1;		/* result for hwdec_play() */
 	int ready = 0;			/* the decoder input is enabled */
 	int clock_tunnel = 0;		/* the clock tunnel is set up */
@@ -267,6 +341,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 	double t0;
 
 	memset(&h, 0, sizeof(h));
+	memset(&bg, 0, sizeof(bg));
 	h.quit = quit;
 	h.first = 1;
 
@@ -358,6 +433,8 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 	ready = 1;
 
 	set_display_region(&h, stretch);
+	if (!stretch)
+		bg_create(&bg);
 	ilclient_change_component_state(h.decode, OMX_StateExecuting);
 
 	/* from here on a picture may be on the screen */
@@ -441,6 +518,7 @@ fail_omx:
 	ilclient_cleanup_components(h.list);
 	OMX_Deinit();
 	ilclient_destroy(h.client);
+	bg_destroy(&bg);
 
 fail_bsf:
 	av_packet_free(&pkt);
