@@ -1,4 +1,5 @@
 Fix for misc/raspberrypi-userland (20170109) on NetBSD.
+Reported as NetBSD PR pkg/61202 (https://gnats.netbsd.org/61202).
 
 The free list of vchiq message buffers is guarded by a mutex that is never
 created, which makes OpenMAX IL programs (wsfb-player with WSFB_HWDEC=1)
