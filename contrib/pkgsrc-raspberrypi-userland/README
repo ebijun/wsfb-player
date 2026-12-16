@@ -4,9 +4,18 @@ The free list of vchiq message buffers is guarded by a mutex that is never
 created, which makes OpenMAX IL programs (wsfb-player with WSFB_HWDEC=1)
 crash or hang once in about 10-25 runs.  See eval/TEST-hw-decode.md, section 7.
 
-Install:
-  cp patch-interface_vchiq__arm_vchiq__lib.c \
-     /usr/pkgsrc/misc/raspberrypi-userland/patches/
+pkgsrc already has patches/patch-interface_vchiq__arm_vchiq__lib.c (skrll,
+2016: "int count, i" -> "int ret, i").  A second patch for the same file must
+go into that file as another hunk, so the patch here is the MERGED file: the
+old hunk is kept as it is and the new hunk (the first one) is added.
+Do not put a separate file next to it.
+
+Install (check with diff first; the second hunk must be identical to yours):
   cd /usr/pkgsrc/misc/raspberrypi-userland
+  diff -u patches/patch-interface_vchiq__arm_vchiq__lib.c \
+          /path/to/contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c
+  cp /path/to/contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c patches/
   make makepatchsum
-  make clean && make && make replace
+  make clean && make patch     # both hunks must apply without fuzz or offset errors
+  make && make replace
+  pkglint

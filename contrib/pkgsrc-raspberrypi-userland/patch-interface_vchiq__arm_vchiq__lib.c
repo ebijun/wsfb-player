@@ -1,4 +1,4 @@
-$NetBSD$
+$NetBSD: patch-interface_vchiq__arm_vchiq__lib.c,v 1.1 2016/11/01 16:45:28 skrll Exp $
 
 Do not shadow the file-scope vchiq_lib_mutex with a function-local static.
 
@@ -10,7 +10,7 @@ on NetBSD pthread_mutex_lock() rejects it (no magic number) with EINVAL and
 locks nothing.  The free list was then corrupted by concurrent threads, which
 crashed (SIGSEGV in alloc_msgbuf) or hung programs using OpenMAX IL.
 
---- interface/vchiq_arm/vchiq_lib.c.orig	2017-01-09 00:00:00.000000000 +0000
+--- interface/vchiq_arm/vchiq_lib.c.orig	2016-11-01 11:24:50.000000000 +0000
 +++ interface/vchiq_arm/vchiq_lib.c
 @@ -1426,7 +1426,6 @@
  vchiq_lib_init(const int dev_vchiq_fd)
@@ -20,3 +20,12 @@ crashed (SIGSEGV in alloc_msgbuf) or hung programs using OpenMAX IL.
     VCHIQ_INSTANCE_T instance = &vchiq_instance;
  
     vcos_global_lock();
+@@ -1526,7 +1525,7 @@ completion_thread(void *arg)
+ 
+    while (1)
+    {
+-      int count, i;
++      int ret, i;
+ 
+       while ((unsigned int)args.msgbufcount < vcos_countof(msgbufs))
+       {
