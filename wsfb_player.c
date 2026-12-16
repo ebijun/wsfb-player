@@ -44,6 +44,7 @@
 #include <libavutil/opt.h>
 
 #include "nn_scale.h"
+#include "hwdec.h"
 
 static volatile sig_atomic_t g_quit = 0;
 
@@ -549,6 +550,46 @@ static int drain_frames(AVCodecContext *codec_ctx, AVFrame *frame, PlayState *ps
 	return -1;
 }
 
+/*
+ * WSFB_HWDEC=1: decode H.264 and scale on the Raspberry Pi GPU.  The
+ * picture is shown on a dispmanx layer above the console, so the wscons
+ * frame buffer is not used at all.  Returns 1 when the file was played
+ * (the exit code is in *rc), 0 to continue with the software player.
+ */
+static int try_hwdec(const char *file, int *rc) {
+	AVFormatContext *fc = NULL;
+	int vs, played = 0;
+
+	if (avformat_open_input(&fc, file, NULL, NULL) < 0)
+		return 0;
+	if (avformat_find_stream_info(fc, NULL) < 0 ||
+	    (vs = av_find_best_stream(fc, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0)) < 0) {
+		avformat_close_input(&fc);
+		return 0;
+	}
+	if (!hwdec_supported(fc->streams[vs]->codecpar)) {
+		fprintf(stderr, "Hardware decoding is not available for this "
+		    "stream (H.264 8-bit up to 1920x1088 needed): using software\n");
+		avformat_close_input(&fc);
+		return 0;
+	}
+
+	printf("Playing: %s (hardware decoder, %dx%d)\n", file,
+	    fc->streams[vs]->codecpar->width, fc->streams[vs]->codecpar->height);
+	int r = hwdec_play(fc, vs, env_int("WSFB_STRETCH", 0), &g_quit);
+	if (r == 0) {
+		*rc = 0;
+		played = 1;
+	} else if (r == -2) {
+		*rc = 1;
+		played = 1;
+	} else {
+		fprintf(stderr, "Hardware decoding could not start: using software\n");
+	}
+	avformat_close_input(&fc);
+	return played;
+}
+
 int main(int argc, char **argv) {
 	int argi = 1;
 	int force = 0;
@@ -567,6 +608,16 @@ int main(int argc, char **argv) {
 
 	const char *input_file = argv[argi];
 	const char *fmt_str = (argc > argi + 1) ? argv[argi + 1] : "default";
+
+	signal(SIGINT, signal_handler);
+	signal(SIGTERM, signal_handler);
+
+	if (env_int("WSFB_HWDEC", 0) != 0) {
+		int hrc = 1;
+
+		if (try_hwdec(input_file, &hrc))
+			return hrc;
+	}
 
 	/*
 	 * X and this player would write the same framebuffer at the same
@@ -588,9 +639,6 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "Warning: an X server is running (display :%d); "
 		    "the video may be corrupted by X.\n", xnum);
 	}
-
-	signal(SIGINT, signal_handler);
-	signal(SIGTERM, signal_handler);
 
 	if (init_wsfb(&g_ws) < 0) {
 		fprintf(stderr, "Failed to initialize NetBSD wsdisplay frame buffer\n");
