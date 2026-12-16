@@ -121,7 +121,7 @@ mutex that protects the free message buffers of `libvchiq_arm` is never
 created, and NetBSD's `pthread_mutex_lock()` rejects a zero-filled mutex
 (Linux accepts it).  Apply
 `contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c`
-(see the README there).  With the patch, 200 runs in a row (100 with an early exit, 100 with the orderly teardown that is now the default) were clean.
+(see the README there).  With the patch, 300 runs in a row (100 with an early exit, 100 with the orderly teardown, 100 with the final code) were clean.
 
 ### Pixel Format Option (for amd64 / x86 framebuffers)
 

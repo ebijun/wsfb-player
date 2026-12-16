@@ -4,7 +4,7 @@ This document provides context, performance evaluation goals, and roadmap for de
 
 ## 1. Project Background & Goals
 `wsfb-player` is a lightweight video player designed for NetBSD's native `wsdisplay` framebuffer (`/dev/ttyE0`, `/dev/fb0`).
-It runs without X11, Wayland, or legacy OpenMAX APIs.
+It runs without X11 or Wayland (on a Raspberry Pi it can optionally use the GPU through OpenMAX IL, see below).
 
 ## 2. Benchmark & Evaluation History
 - **armv6 (Raspberry Pi 1 / Zero)**:
@@ -42,6 +42,7 @@ It runs without X11, Wayland, or legacy OpenMAX APIs.
   - Measure first: time spent in `avcodec_receive_frame`, `sws_scale` and the framebuffer writes per frame (for example with `clock_gettime`, or by playing with the `sws_scale` call skipped).
   - Ideas: run `swscale` slices in worker threads, convert on a separate thread and overlap it with decoding, scale in the decoder's native resolution (letterboxing, see above) to reduce pixels, or convert to the framebuffer's native format through `sws` flags that have NEON / AltiVec paths.
 - [x] **Keep the screen of a program that is already in DUMBFB mode** (mlterm-wscons lost its background after the player exited, because the player always switched to `EMUL`; fixed in branch `fix/keep-previous-display-mode`: if the mode was already `DUMBFB` the screen is copied at the start, the mode is left alone and the copy is written back on exit; works with mlterm-wscons, see `eval/TEST-keep-display-mode.md`)
+- [x] **Hardware H.264 decoding on the Raspberry Pi** (branch `perf/hw-decode`: `WSFB_HWDEC=1` decodes and scales on the VideoCore GPU through OpenMAX IL (`hwdec.c`) and shows the picture on a dispmanx layer, black layer below for the bars; CPU use about 0.3 % on an RPi 3 for 720p30. Crashes and hangs (about 1 run in 10-25) were a bug of `raspberrypi-userland` on NetBSD (a mutex that is never created, rejected by `pthread_mutex_lock()`); the one-line fix is in `contrib/pkgsrc-raspberrypi-userland/`, 100+100+100 clean runs after it; see `eval/TEST-hw-decode.md`).
 - [ ] **Dirty Region Optimization**: Optimize UI / OSD rendering to minimize CPU memory-bandwidth overhead.
 - [ ] **pkgsrc Integration**: Package `wsfb-player` as `multimedia/wsfb-player`.
 

@@ -1,5 +1,32 @@
 # Changes
 
+## 1.3.0 (2026-12-16)
+
+### Added
+
+- **Hardware H.264 decoding on the Raspberry Pi** (optional): `WSFB_HWDEC=1` decodes and
+  scales on the VideoCore GPU through OpenMAX IL (`hwdec.c`, `video_decode` ->
+  `video_scheduler` -> `video_render`). The picture is shown on a dispmanx layer above the
+  console and the wscons frame buffer is not touched, so X or `mlterm-wscons` can keep
+  running (no `-f` needed). On a Raspberry Pi 3 a 1280x720 30 FPS video plays at its frame
+  rate with about 0.3 % CPU, where the software path needs all four cores.
+  The aspect ratio is kept with a black layer under the video; `WSFB_STRETCH=1` fills the
+  screen. H.264 8-bit up to 1920x1088 only: other streams use the software path as before.
+  Without `WSFB_HWDEC` nothing changes.
+- The Makefile builds it when `misc/raspberrypi-userland` and its `ilclient` sources
+  (`/usr/pkg/src/hello_pi/libs/ilclient`) are found; `make WITH_HWDEC=no` turns it off and
+  other machines (Wii U, aarch64 without the package) build as before. The build is now
+  made of object files.
+
+### Requires a patch to raspberrypi-userland
+
+`raspberrypi-userland-20170109` has a bug that crashed or hung OpenMAX programs in about one
+run out of 10-25 on NetBSD: the mutex that guards the free message buffers of
+`libvchiq_arm` is never created (a function-local `static` with the same name shadows it),
+and NetBSD's `pthread_mutex_lock()` refuses a zero-filled mutex, as Linux does not.
+The fix is one line, in `contrib/pkgsrc-raspberrypi-userland/`. With it, 300 runs in a
+row were clean. Details and measurements: `eval/TEST-hw-decode.md`.
+
 ## 1.2.0 (2026-12-10)
 
 Changes since v1.1.0. Measured results and test procedures are in `eval/`.
