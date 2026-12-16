@@ -10,11 +10,19 @@ go into that file as another hunk, so the patch here is the MERGED file: the
 old hunk is kept as it is and the new hunk (the first one) is added.
 Do not put a separate file next to it.
 
+Get the repository (on the machine that has the pkgsrc tree):
+  mkdir -p /usr/local/Github
+  cd /usr/local/Github
+  git clone https://github.com/ebijun/wsfb-player.git
+  # a later update:  cd /usr/local/Github/wsfb-player && git pull
+  P=/usr/local/Github/wsfb-player/contrib/pkgsrc-raspberrypi-userland
+
 Install (check with diff first; the second hunk must be identical to yours):
   cd /usr/pkgsrc/misc/raspberrypi-userland
+  cp patches/patch-interface_vchiq__arm_vchiq__lib.c /tmp/patch.orig    # backup
   diff -u patches/patch-interface_vchiq__arm_vchiq__lib.c \
-          /path/to/contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c
-  cp /path/to/contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c patches/
+          $P/patch-interface_vchiq__arm_vchiq__lib.c
+  cp $P/patch-interface_vchiq__arm_vchiq__lib.c patches/
   make makepatchsum
   make clean && make patch     # both hunks must apply without fuzz or offset errors
   make && make replace
