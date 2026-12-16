@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- The `raspberrypi-userland` bug is reported as NetBSD PR pkg/61202
+  (https://gnats.netbsd.org/61202).
+- `contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c` is now the
+  merged file: pkgsrc already has a patch with this name (skrll, 2016), and the file shipped
+  in v1.3.0 contained only the new hunk, so copying it over the pkgsrc one would have deleted
+  the existing hunk. Use the file from `main`, and read the README there.
+
 ## 1.3.0 (2026-12-16)
 
 ### Added
