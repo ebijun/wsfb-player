@@ -48,6 +48,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <signal.h>
 #include <unistd.h>
 
 #include <libavcodec/avcodec.h>
@@ -261,6 +262,39 @@ get_buffer(HW *h, int *err)
 }
 
 /*
+ * If the decoder stops answering, the OpenMAX calls of the teardown wait for
+ * ever (a stall seen after 2 min of playback: ilclient_flush_tunnels sat in
+ * ilclient_wait_for_event).  A script that plays a list of files would stop
+ * there.  The alarm gives the teardown TEARDOWN_SECONDS; after that the
+ * process exits and the kernel closes the vchiq services, which releases the
+ * GPU components.
+ */
+#define TEARDOWN_SECONDS 20
+
+static void
+teardown_timeout(int sig)
+{
+	static const char msg[] =
+	    "hwdec: the decoder does not answer; giving up (teardown timeout)\n";
+
+	(void)sig;
+	(void)write(STDERR_FILENO, msg, sizeof(msg) - 1);
+	_exit(3);
+}
+
+static void
+teardown_watchdog(int on)
+{
+	if (on) {
+		signal(SIGALRM, teardown_timeout);
+		alarm(TEARDOWN_SECONDS);
+	} else {
+		alarm(0);
+		signal(SIGALRM, SIG_DFL);
+	}
+}
+
+/*
  * Send one access unit to the decoder, split into as many OpenMAX
  * buffers as needed.  pts_us < 0: no timestamp.
  */
@@ -464,6 +498,8 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 			break;
 	}
 
+	teardown_watchdog(1);
+
 	/* a very short stream may not have reported its size yet */
 	if (status == 0 && !*quit && !h.settings_changed) {
 		if (ilclient_wait_for_event(h.decode,
@@ -503,6 +539,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 		ilclient_flush_tunnels(h.tunnel, 0);
 
 fail_omx:
+	teardown_watchdog(1);
 	if (h.settings_changed) {
 		ilclient_disable_tunnel(h.tunnel);
 		ilclient_disable_tunnel(h.tunnel + 1);
@@ -519,6 +556,7 @@ fail_omx:
 	OMX_Deinit();
 	ilclient_destroy(h.client);
 	bg_destroy(&bg);
+	teardown_watchdog(0);
 
 fail_bsf:
 	av_packet_free(&pkt);
