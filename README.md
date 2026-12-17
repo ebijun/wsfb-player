@@ -122,6 +122,35 @@ created, and NetBSD's `pthread_mutex_lock()` rejects a zero-filled mutex
 (Linux accepts it).  Apply
 `contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c`
 (see the README there; reported as NetBSD PR pkg/61202).  With the patch, 300 runs in a row (100 with an early exit, 100 with the orderly teardown, 100 with the final code) were clean.
+`contrib/pkgsrc-raspberrypi-userland/` also has a build fix for gcc 14
+(`raspividyuv` fails without `<libgen.h>`; seen on earmv6hf).
+
+**Tested with** (hardware decoding):
+
+| | |
+|---|---|
+| Board | Raspberry Pi 3 Model B Rev 1.2 (earmv7hf) |
+| Firmware | `vcgencmd version`: **Dec 5 2024** |
+| Packages | `raspberrypi-userland-20170109nb4` (with the patch above), FFmpeg 7 |
+| Video | H.264, 640x360 to 1280x720, up to 25 minutes; about 900 files in a row |
+
+An earmv6hf Raspberry Pi was also reported to work (firmware date not recorded).
+
+**Does not work: the firmware of Nov 25 2026.**  With that firmware on the same
+board, `vc_dispmanx_display_open()` of `raspberrypi-userland-20170109` fails for
+every display number (0 to 7), so no picture is shown; the sample `hello_video`
+of the package shows nothing either.  The decoder still consumes the stream, so
+`wsfb-player` finishes normally and prints `could not create the black
+background`.  Without a newer userland, use the software path (leave
+`WSFB_HWDEC` unset) or an older firmware.  See `eval/TEST-hw-decode.md`.
+
+**Known issue: a rare stall.**  In a loop over many different files, the GPU
+stopped returning buffers 3 times in about 900 plays (power and temperature
+were fine, the cause is not known).  `wsfb-player` notices after 5 s, gives the
+teardown 20 s and then exits with status 3, so a script that plays a list of
+files goes on with the next one; the next file plays normally.  A script can
+play the same file again when the status is 3.  Details in
+`eval/TEST-hw-decode.md`, section 9.
 
 ### Pixel Format Option (for amd64 / x86 framebuffers)
 
