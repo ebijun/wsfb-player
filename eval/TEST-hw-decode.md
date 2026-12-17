@@ -155,3 +155,79 @@ WSFB_HWDEC=1 ./wsfb-player 720p.mp4      # GPU
 3. 止まった場合、20 秒後に `teardown timeout` で終了し、次の実行が正常に始まるか、
    画面 (コンソール、映像の層) が元に戻るかを確認する。
 
+
+### 9.1 結果 (2026-12-17〜18、`main` @ 37e95c9、見張りあり)
+
+同じ動画 `DDR.mp4` (止まった動画) を 10 回再生: 毎回 330.12 秒で最後まで再生、`exit=0`、`stalled` なし。
+
+その後、種類の違う動画のループ (`for i in *.mp4`、640x360 〜 1280x720、長さは 15 秒〜25 分) を
+`mon.sh` 付きで継続:
+
+| 項目 | 結果 |
+|---|---|
+| 再生を終えた回数 | 925 回 (この時点) |
+| `stalled` | 6 行 (1 回の停止で 2 行出るので、停止は 3 回) |
+| `teardown timeout` | 1 回 (`exit=3`) |
+| 停止後の次の動画 | 正常に再生 (`exit=0`)。GPU はプロセスの終了で回復する |
+
+停止 3 回の内訳:
+
+| ログの行 | 動画 | メモ |
+|---|---|---|
+| 2145, 2147 | 羊文学のコメント映像 (640x360) と表示されたが不確実 | 見張りなしの旧版。標準出力がバッファされ、`Playing:` の行は 1 つ前の動画のことがある |
+| 3303, 3305 | 最初に報告した停止 (`DDR.mp4`、1280x720) | 同上。見張りなしの旧版で、プロセスは止まったまま残った |
+| 3905, 3907, 3912 | `1000.mp4` (1280x720) | **確実** (行バッファ後)。再生開始から約 49 秒 (1458 パケット) で止まり、見張りが働いた (`exit=3`) |
+
+- `1000.mp4` の停止は、直前に 25 分の動画 (44401 パケット) を再生し終えた直後の、種類の違う動画のループの中で起きた。
+- 同じ動画の繰り返し (`short10.mp4` 400 回、`/home/jun/1000.mp4` 28 回、`DDR.mp4` 10 回) では、
+  停止は 1 回も出ていない。停止は、種類の違う動画のループの中でだけ見られている。
+  種類の違う動画を続けることが条件なのかどうかは、まだ分からない
+  (GPU 側のメモリの断片化などの可能性。`mon.sh` の記録で確かめる)。
+- 停止の位置、動画、解像度は毎回違う。動画のデータが原因とは考えにくい。
+
+電源と温度: `vcgencmd get_throttled` = `0x0` (起動後、電圧低下も周波数の制限もなし)、
+`measure_temp` = 39.0 〜 40.1 ℃。電源と熱は原因ではない。
+
+### 9.2 ライブラリの静的解析 (2026-12-17)
+
+`raspberrypi-userland` (pkgsrc と同じコミット 734d76b) の 359 ファイルと `wsfb-player` を調べた。
+
+- `gcc -Wshadow`: ファイル全体の変数を関数内の変数が隠すのは `vchiq_lib.c:1429`
+  (`vchiq_lib_mutex`、すでに直したバグ) の 1 件だけ。
+- `cppcheck` (2.19、vchiq_arm、vcos、vmcs_host、openmaxil、bcm_host): メモリやファイルの
+  リークの指摘は 0 件。指摘は、符号付き 31 ビットシフトの未定義動作、`printf` の書式の不一致、
+  テスト用コード、`tvservice` のデバッグ出力の配列外参照など、動作に影響しにくいもの。
+- `ilclient` のイベントは固定の 100 個の領域で、同じ内容のイベントは捨てられる。使い切っても、
+  領域は増えない (リークではない)。
+- `wsfb-player` (`hwdec.c`、`wsfb_player.c`、`nn_scale.c`): 指摘なし。ただし `hwdec.c` は
+  OpenMAX のヘッダが無いため、疑似のヘッダでの解析で、範囲は限られる。
+- 静的解析では、使い続けることで溜まる型の問題 (GPU 側の領域など) は見えない。
+
+### 9.3 連続再生の監視 (`mon.sh`)
+
+再生の前後に、GPU の空き領域、電源、温度、プロセスの状態を `/home/jun/mon.log` に記録する。
+`vcgencmd` は `/dev/vchiq` を使うので、root (`sudo`) で実行する (一般ユーザーだと
+`VCHI initialization failed`)。
+
+```sh
+#!/bin/sh
+# usage: mon.sh LABEL   -- append GPU, power and process state to /home/jun/mon.log
+{
+echo "== $(date '+%F %T') $1"
+for k in reloc_total reloc malloc_total malloc; do
+	echo "gpu $k: $(sudo vcgencmd get_mem $k)"
+done
+echo "throttled: $(sudo vcgencmd get_throttled)  temp: $(sudo vcgencmd measure_temp)"
+for p in $(pgrep wsfb-player); do
+	echo "pid $p: $(ps -o rss= -o vsz= -o nlwp= -p $p)  fds: $(fstat -p $p | wc -l)"
+done
+} >> /home/jun/mon.log 2>&1
+```
+
+基準値 (RPi 3、1280x720 の再生中): `reloc` 218M / 236M、`malloc` 10M / 12M、rss 約 17 MB、
+スレッド 7 本、`fds` 39。再生を重ねても、これらが動かないかを見る。
+
+ループは、`mon.sh "before $i"` → `wsfb-player` → `echo "exit=$? $i"` → `mon.sh "after $i"`。
+`exit=3` は見張りが働いたことを示す。
+
+未確定: 止まった時の GPU の値 (次の停止の記録を待つ)。
