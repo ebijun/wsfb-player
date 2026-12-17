@@ -1,5 +1,19 @@
-Fix for misc/raspberrypi-userland (20170109) on NetBSD.
+Fixes for misc/raspberrypi-userland (20170109) on NetBSD.
 Reported as NetBSD PR pkg/61202 (https://gnats.netbsd.org/61202).
+
+Two patch files are here:
+
+  patch-interface_vchiq__arm_vchiq__lib.c
+      The vchiq mutex fix described below (NetBSD PR pkg/61202).
+
+  patch-host__applications_linux_apps_raspicam_RaspiVidYUV.c
+      A build fix, independent of the above.  raspividyuv fails with
+      "implicit declaration of function 'basename'" because the file does not
+      include <libgen.h> (NetBSD declares basename() there; glibc declares it
+      with _GNU_SOURCE).  gcc 14 makes this an error.  Seen on earmv6hf with
+      gcc 14.4.  Not reported to the maintainer yet.  This is a new file, so
+      it can simply be copied into patches/.  It is a build fix only, so
+      PKGREVISION does not need to change for it.
 
 The free list of vchiq message buffers is guarded by a mutex that is never
 created, which makes OpenMAX IL programs (wsfb-player with WSFB_HWDEC=1)
@@ -28,3 +42,7 @@ Install (check with diff first; the second hunk must be identical to yours):
   make clean && make patch     # both hunks must apply without fuzz or offset errors
   make && make replace
   pkglint
+
+Install the build fix (new file, nothing to merge):
+  cp $P/patch-host__applications_linux_apps_raspicam_RaspiVidYUV.c patches/
+  make makepatchsum
