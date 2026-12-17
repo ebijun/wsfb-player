@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Hardware decoding: the watchdog now covers the whole run, not only the teardown.  A call
+  that never returns (`OMX_EmptyThisBuffer()` waiting for the GPU, seen with a 1080p60 video) ends
+  the process after 30 s (setup), 20 s without progress (playback) or 20 s (teardown), with
+  exit status 3 and a message `setup timeout`, `playback timeout` or `teardown timeout`.
 - Hardware decoding: when the decoder stops answering, the teardown no longer waits for ever.
   It gets 20 seconds and then the process exits (status 3) with a message, so a script that
   plays a list of files goes on to the next file.

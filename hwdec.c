@@ -262,36 +262,58 @@ get_buffer(HW *h, int *err)
 }
 
 /*
- * If the decoder stops answering, the OpenMAX calls of the teardown wait for
- * ever (a stall seen after 2 min of playback: ilclient_flush_tunnels sat in
- * ilclient_wait_for_event).  A script that plays a list of files would stop
- * there.  The alarm gives the teardown TEARDOWN_SECONDS; after that the
- * process exits and the kernel closes the vchiq services, which releases the
- * GPU components.
+ * If the decoder stops answering, OpenMAX calls wait for ever: the teardown
+ * (ilclient_flush_tunnels sat in ilclient_wait_for_event after a stall of
+ * 2 min) and also OMX_EmptyThisBuffer() itself (seen with a 1080p60 video:
+ * ilcs_pass_buffer waited for the answer of the GPU for 13 minutes).  A
+ * script that plays a list of files would stop there.  An alarm watches the
+ * whole run; the limit is re-armed whenever something has moved.  When it
+ * expires the process exits and the kernel closes the vchiq services, which
+ * releases the GPU components.
  */
-#define TEARDOWN_SECONDS 20
+#define SETUP_SECONDS 30	/* creating the components */
+#define PROGRESS_SECONDS 20	/* between two packets of the video */
+#define TEARDOWN_SECONDS 20	/* flushing and destroying the components */
+
+static volatile sig_atomic_t wd_phase;
 
 static void
-teardown_timeout(int sig)
+watchdog_timeout(int sig)
 {
-	static const char msg[] =
+	static const char setup[] =
+	    "hwdec: the decoder does not answer; giving up (setup timeout)\n";
+	static const char play[] =
+	    "hwdec: the decoder does not answer; giving up (playback timeout)\n";
+	static const char down[] =
 	    "hwdec: the decoder does not answer; giving up (teardown timeout)\n";
 
 	(void)sig;
-	(void)write(STDERR_FILENO, msg, sizeof(msg) - 1);
+	if (wd_phase == 0)
+		(void)write(STDERR_FILENO, setup, sizeof(setup) - 1);
+	else if (wd_phase == 1)
+		(void)write(STDERR_FILENO, play, sizeof(play) - 1);
+	else
+		(void)write(STDERR_FILENO, down, sizeof(down) - 1);
 	_exit(3);
 }
 
+/* phase: 0 setup, 1 playback, 2 teardown */
 static void
-teardown_watchdog(int on)
+watchdog_arm(int phase)
 {
-	if (on) {
-		signal(SIGALRM, teardown_timeout);
-		alarm(TEARDOWN_SECONDS);
-	} else {
-		alarm(0);
-		signal(SIGALRM, SIG_DFL);
-	}
+	static const unsigned int seconds[] =
+	    { SETUP_SECONDS, PROGRESS_SECONDS, TEARDOWN_SECONDS };
+
+	wd_phase = phase;
+	signal(SIGALRM, watchdog_timeout);
+	alarm(seconds[phase]);
+}
+
+static void
+watchdog_off(void)
+{
+	alarm(0);
+	signal(SIGALRM, SIG_DFL);
 }
 
 /*
@@ -403,6 +425,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 
 	bcm_host_init();
 
+	watchdog_arm(0);
 	if ((h.client = ilclient_init()) == NULL) {
 		fprintf(stderr, "hwdec: ilclient_init failed "
 		    "(is /dev/vchiq accessible? run as root)\n");
@@ -474,8 +497,10 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 	/* from here on a picture may be on the screen */
 	status = 0;
 	t0 = now_sec();
+	watchdog_arm(1);
 
 	while (!*quit && av_read_frame(fmt, pkt) >= 0) {
+		alarm(PROGRESS_SECONDS);
 		if (pkt->stream_index == stream_index &&
 		    av_bsf_send_packet(bsf, pkt) == 0) {
 			while (av_bsf_receive_packet(bsf, out) == 0) {
@@ -483,6 +508,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 				    &npackets);
 
 				av_packet_unref(out);
+				alarm(PROGRESS_SECONDS);
 				if (r > 0)
 					break;		/* interrupted */
 				if (r != 0) {
@@ -498,7 +524,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 			break;
 	}
 
-	teardown_watchdog(1);
+	watchdog_arm(2);
 
 	/* a very short stream may not have reported its size yet */
 	if (status == 0 && !*quit && !h.settings_changed) {
@@ -539,7 +565,7 @@ hwdec_play(AVFormatContext *fmt, int stream_index, int stretch,
 		ilclient_flush_tunnels(h.tunnel, 0);
 
 fail_omx:
-	teardown_watchdog(1);
+	watchdog_arm(2);
 	if (h.settings_changed) {
 		ilclient_disable_tunnel(h.tunnel);
 		ilclient_disable_tunnel(h.tunnel + 1);
@@ -556,9 +582,10 @@ fail_omx:
 	OMX_Deinit();
 	ilclient_destroy(h.client);
 	bg_destroy(&bg);
-	teardown_watchdog(0);
+	watchdog_off();
 
 fail_bsf:
+	watchdog_off();
 	av_packet_free(&pkt);
 	av_packet_free(&out);
 	av_bsf_free(&bsf);

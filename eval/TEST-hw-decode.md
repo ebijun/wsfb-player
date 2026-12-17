@@ -231,3 +231,30 @@ done
 `exit=3` は見張りが働いたことを示す。
 
 未確定: 止まった時の GPU の値 (次の停止の記録を待つ)。
+
+## 11. 停止 (2): OMX_EmptyThisBuffer が返らない (earmv7hf、2026-12-18)
+
+`armv73` (earmv7hf のテスト機)。見張りの入った版 (`strings` で `teardown timeout` を確認) で、
+`for i in *.mp4` の連続再生中に止まった。動画は 1920x1080、60 fps、12 Mbps、H.264 High、
+3 分 18 秒。再生開始 (6:18) から 13 分以上、`Il` のまま。CPU 時間は 8 秒。
+
+- ログの末尾は `Playing: ... (hardware decoder, 1920x1080)` だけ。`stalled` も
+  `teardown timeout` も出ていない (見張りが働かなかった)。
+- gdb: メインスレッドは `hwdec_play` → `ilcs_pass_buffer` (libopenmaxil) → `_ksem_wait`。
+  つまり `OMX_EmptyThisBuffer()` が GPU の返事を待って戻らない。ほかのスレッドは
+  vchiq と OpenMAX の通常の待ち。
+- 入力バッファが 5 秒返らない見張り (`get_buffer()`) と、終了処理の 20 秒の見張りは、
+  この呼び出しの中では働かない (穴だった)。
+- 1080p60 は VideoCore IV のデコーダの公式の範囲 (1080p30) を超える。原因の仮説だが、
+  確かめていない。
+
+対策: 見張り (`alarm`) を再生の全体に広げた。準備に 30 秒、パケットの間に 20 秒、
+終了処理に 20 秒。時間切れで、`setup timeout`、`playback timeout`、`teardown timeout`
+のどれかを出して、ステータス 3 で終了する。
+
+確認手順:
+1. 同じ動画 (1080p60) を、`sudo env WSFB_HWDEC=1 wsfb-player FILE` で再生する。止まるか、
+   止まるなら再生開始から何秒か。止まった時に `playback timeout` で終了するか。
+2. 3 回繰り返して、同じ位置で止まるか (動画のデータ、または負荷) を見る。
+3. 1080p30 の動画で同じことをして、60 fps だけの問題かを見る。
+
