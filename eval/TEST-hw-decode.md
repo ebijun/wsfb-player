@@ -125,3 +125,33 @@ WSFB_HWDEC=1 ./wsfb-player 720p.mp4      # GPU
 
 - 黒い背景の層で、4:3 の動画の左右が黒になること (MATE 上とコンソール)
 
+## 9. 連続再生中の停止 (earmv7hf、RPi 3、旧ファームウェア 2024-12-05)
+
+`sudo env WSFB_HWDEC=1 wsfb-player -f "$i"` を `for i in *.mp4` で回すスクリプトで、
+ある動画 (1280x720、H.264 Main、30 fps、5 分 30 秒、AAC 付き) の再生中に止まった。
+プロセスは `Il` (待機) のまま 9 分以上残り、CPU は 6 秒しか使っていなかった。
+
+- ログ: `hwdec: the decoder returns no buffer for 5 s (settings_changed=1): stalled` が 2 回
+  (1 回目は再生中の `feed()`、2 回目は終了処理の EOS 送信の `get_buffer()`)、
+  `hwdec: error while decoding (-1)`。5 秒の見張りは設計どおりに働いた。
+- gdb の `thread apply all bt`: メインスレッドは `hwdec_play` → `ilclient_flush_tunnels` →
+  `ilclient_wait_for_event` (待ち時間の上限なし) で待っていた。ほかのスレッドは vchiq や
+  OpenMAX の通常の待ちで、ライブラリ内のデッドロックの形跡はなし。GPU が応答しない状態。
+- 標準出力をファイルに向けると、`Playing:` の行はプロセスの終了まで書かれない
+  (バッファリング)。止まった動画の行がログになかったのはこのため。
+- 止まった原因 (GPU 側で入力が詰まった理由) は未確定。動画自体に変わった点はない。
+  再現するかどうかを、同じ動画の繰り返し再生で確認する (下の手順)。
+
+対策 (このブランチ):
+- 終了処理に 20 秒の見張り (`alarm`) を付け、応答がなければメッセージを出して `_exit(3)`。
+  連続再生のスクリプトが止まらないようにする。
+- 標準出力を行バッファにする (ログがリアルタイムに読める)。
+
+確認手順:
+1. 止まった動画を同じスクリプトの呼び方で 10 回再生し、毎回最後まで再生できるかを見る。
+   `for i in 1 2 3 4 5 6 7 8 9 10; do sudo env WSFB_HWDEC=1 wsfb-player FILE >> log 2>&1; echo "run $i exit=$?" >> log; done`
+2. 止まったら、`log` に `stalled` が出た時刻と、再生開始からの経過時間を記録する
+   (同じ位置なら動画のデータ、毎回違えば GPU 側)。
+3. 止まった場合、20 秒後に `teardown timeout` で終了し、次の実行が正常に始まるか、
+   画面 (コンソール、映像の層) が元に戻るかを確認する。
+

@@ -609,6 +609,9 @@ int main(int argc, char **argv) {
 	const char *input_file = argv[argi];
 	const char *fmt_str = (argc > argi + 1) ? argv[argi + 1] : "default";
 
+	/* one line at a time, also when stdout is a log file */
+	setvbuf(stdout, NULL, _IOLBF, 0);
+
 	signal(SIGINT, signal_handler);
 	signal(SIGTERM, signal_handler);
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Hardware decoding: when the decoder stops answering, the teardown no longer waits for ever.
+  It gets 20 seconds and then the process exits (status 3) with a message, so a script that
+  plays a list of files goes on to the next file.
+- stdout is line buffered, so `Playing: ...` appears in a log file while the file is playing.
 - The `raspberrypi-userland` bug is reported as NetBSD PR pkg/61202
   (https://gnats.netbsd.org/61202).
 - `contrib/pkgsrc-raspberrypi-userland/patch-interface_vchiq__arm_vchiq__lib.c` is now the
