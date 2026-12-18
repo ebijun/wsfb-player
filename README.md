@@ -136,7 +136,7 @@ created, and NetBSD's `pthread_mutex_lock()` rejects a zero-filled mutex
 | Board | Raspberry Pi 3 Model B Rev 1.2 (earmv7hf) |
 | Firmware | `vcgencmd version`: **Dec 5 2024** |
 | Packages | `raspberrypi-userland-20170109nb4` (with the patch above), FFmpeg 7 |
-| Video | H.264, 640x360 to 1280x720, up to 25 minutes; about 900 files in a row |
+| Video | H.264, 640x360 to 1280x720, up to 25 minutes; about 900 files in a row.  A 1920x1080, 60 fps, 12 Mbps video (3 min 18 s) plays to the end 3 times out of 3 with the patch; without it the same video crashed or stalled in 3 runs out of 3 |
 
 A second board, 1280x720 video on a 1280x720 screen:
 
@@ -147,9 +147,6 @@ A second board, 1280x720 video on a 1280x720 screen:
 | Packages | `raspberrypi-userland-20170109nb3` (built from a tree that already had the patch above, so it is **patched**; `PKGREVISION` was not bumped yet; replaced by nb4 after the test), `ffmpeg7-7.1.5nb5` |
 | Software path | 21.7 FPS, 871 of 3164 frames dropped (stopped after 105 s) |
 | Hardware path | the whole 242 s video (7276 packets) in real time |
-
-The patch was not applied on this board for that run; a series of runs without
-and with the patch is still to be done.
 
 **Does not work: the firmware of Nov 25 2026.**  With that firmware on the same
 board, `vc_dispmanx_display_open()` of `raspberrypi-userland-20170109` fails for
@@ -162,7 +159,9 @@ background`.  Without a newer userland, use the software path (leave
 **Known issue: a rare stall.**  In a loop over many different files, the GPU
 stopped returning buffers 3 times in about 900 plays (power and temperature
 were fine, the cause is not known).  `wsfb-player` notices after 5 s, gives the
-teardown 20 s and then exits with status 3, so a script that plays a list of
+teardown 20 s and then exits with status 3 (a watchdog covers the whole run: 30 s for the
+setup, 20 s without progress while playing, 20 s for the teardown, with the messages
+`setup timeout`, `playback timeout`, `teardown timeout`), so a script that plays a list of
 files goes on with the next one; the next file plays normally.  A script can
 play the same file again when the status is 3.  Details in
 `eval/TEST-hw-decode.md`, section 9.
