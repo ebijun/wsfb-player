@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.3.1 (2026-12-18)
 
 - Hardware decoding: the watchdog now covers the whole run, not only the teardown.  A call
   that never returns (`OMX_EmptyThisBuffer()` waiting for the GPU, seen with a 1080p60 video) ends
