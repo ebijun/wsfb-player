@@ -231,3 +231,62 @@ done
 `exit=3` は見張りが働いたことを示す。
 
 未確定: 止まった時の GPU の値 (次の停止の記録を待つ)。
+
+## 11. 停止 (2): OMX_EmptyThisBuffer が返らない (earmv7hf、2026-12-18)
+
+`armv73` (earmv7hf のテスト機)。見張りの入った版 (`strings` で `teardown timeout` を確認) で、
+`for i in *.mp4` の連続再生中に止まった。動画は 1920x1080、60 fps、12 Mbps、H.264 High、
+3 分 18 秒。再生開始 (6:18) から 13 分以上、`Il` のまま。CPU 時間は 8 秒。
+
+- ログの末尾は `Playing: ... (hardware decoder, 1920x1080)` だけ。`stalled` も
+  `teardown timeout` も出ていない (見張りが働かなかった)。
+- gdb: メインスレッドは `hwdec_play` → `ilcs_pass_buffer` (libopenmaxil) → `_ksem_wait`。
+  つまり `OMX_EmptyThisBuffer()` が GPU の返事を待って戻らない。ほかのスレッドは
+  vchiq と OpenMAX の通常の待ち。
+- 入力バッファが 5 秒返らない見張り (`get_buffer()`) と、終了処理の 20 秒の見張りは、
+  この呼び出しの中では働かない (穴だった)。
+- 1080p60 は VideoCore IV のデコーダの公式の範囲 (1080p30) を超える、という仮説を
+  立てたが、11.1 で否定された (原因は userland のバグ)。
+
+対策: 見張り (`alarm`) を再生の全体に広げた。準備に 30 秒、パケットの間に 20 秒、
+終了処理に 20 秒。時間切れで、`setup timeout`、`playback timeout`、`teardown timeout`
+のどれかを出して、ステータス 3 で終了する。
+
+確認手順:
+1. 同じ動画 (1080p60) を、`sudo env WSFB_HWDEC=1 wsfb-player FILE` で再生する。止まるか、
+   止まるなら再生開始から何秒か。止まった時に `playback timeout` で終了するか。
+2. 3 回繰り返して、同じ位置で止まるか (動画のデータ、または負荷) を見る。
+3. 1080p30 の動画で同じことをして、60 fps だけの問題かを見る。
+
+### 11.1 結果: パッチなしと、パッチありの比較 (armv73、2026-12-18)
+
+同じ動画 (`小倉唯 Q.E.D..mp4`、1920x1080、60 fps、12 Mbps、3 分 18 秒) を、同じ機器
+(`armv73`) で、`raspberrypi-userland` だけを入れ替えて再生した。
+
+| userland | 1 回目 | 2 回目 | 3 回目 |
+|---|---|---|---|
+| 20170109nb3 (パッチなし) | segfault | playback timeout | segfault |
+| 20170109nb4 (vchiq の mutex パッチ、Release `-O2`) | 完走 | 完走 | 完走 |
+
+nb4 の 3 回は、どれも 11903 パケットを送り、経過時間は 218.82、218.62、218.60 秒だった。
+見張り (progress watchdog) の誤作動は、218 秒の再生でも出なかった。
+`pkg_info -E raspberrypi-userland` で、`raspberrypi-userland-20170109nb4` を確認した。
+
+結論:
+- 1080p60 での segfault と停止は、デコーダの性能の限界ではなく、`vchiq_lib.c` の mutex の
+  バグ (7 節、PR pkg/61202) が原因だった。パッチで解消する。
+- `hwdec_supported()` に fps の制限を入れる必要はない。
+- 11 節の 1 回目の停止 (`OMX_EmptyThisBuffer` が返らない) も、同じ原因の可能性が高い。
+
+### 11.2 armv72 の連続試験の userland について
+
+9 節の連続試験 (925 回、stall 3 回、teardown timeout 1 回) に使った `armv72` の
+`raspberrypi-userland-20170109nb3` は、2026-12-16 10:35 のビルドで、vchiq のパッチは
+入っていた。ただし、`libopenmaxil.so` に `ILCS: unexpected response for xid %d` が
+入っており、デバッグ用の `vcilcs.c` のパッチ (`vcos_assert(0)` を警告に置き換える)
+も入ったビルドだった。`omxplayer.log` (stderr も記録) に `unexpected response` は 0 件。
+この稀な stall は、mutex のバグとは別の原因である。
+
+2026-12-18 に、`armv72` を Release の nb4 (vchiq と RaspiVidYUV のパッチだけ) に入れ替え、
+連続試験をやり直した。旧ログは `omxplayer-nb3dbg.log`、`mon-nb3dbg.log` に保存した。
+nb4 での結果は、試験が進んだら追記する。
