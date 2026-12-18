@@ -235,8 +235,9 @@ done
 ## 10. Raspberry Pi 2 Model B Rev 1.2 (earmv6hf、2026-12-18)
 
 `rpi21`: NetBSD 11.99.5、`RPI2` カーネル、`uname -p` = `earmv6hf`、Cortex-A53 600 MHz、
-ファームウェア 2024-12-05、`raspberrypi-userland-20170109nb3` (2026-12-15 18:14 のビルド。パッチ入りの tree から作った
-ので **パッチあり**。`PKGREVISION` を上げる前に作ったため、名前は nb3)、`ffmpeg7-7.1.5nb5`。
+ファームウェア 2024-12-05、`raspberrypi-userland-20170109nb3` (パッチ入りの tree から作ったので **パッチあり**。
+`PKGREVISION` を上げる前に作ったため、名前は nb3。試験のあとに nb4 に入れ替えた。
+今の nb4 の `BUILD_DATE` は 2026-12-15 18:14)、`ffmpeg7-7.1.5nb5`。
 画面は 1280x720。`mlterm-wscons` と `sayaka` が動いたまま。
 
 | 経路 | コマンド | 結果 |
