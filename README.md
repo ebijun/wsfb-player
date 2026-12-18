@@ -109,6 +109,10 @@ path (it is skipped when the package or its `ilclient` sources under
 WSFB_HWDEC=1 ./wsfb-player video.mp4      # as root: /dev/vchiq is root only
 ```
 
+With `sudo`, pass the variable through `env`: `sudo env WSFB_HWDEC=1 ./wsfb-player video.mp4`.
+`WSFB_HWDEC=1 sudo ...` does not work, because `sudo` removes the variable, and the
+software path is used without a message.
+
 - H.264, 8-bit 4:2:0, up to 1920x1088.  Other streams fall back to the software path.
 - The picture is shown on a dispmanx layer above the console: the wscons frame
   buffer is not used, so an X server or `mlterm-wscons` may keep running.
@@ -134,7 +138,18 @@ created, and NetBSD's `pthread_mutex_lock()` rejects a zero-filled mutex
 | Packages | `raspberrypi-userland-20170109nb4` (with the patch above), FFmpeg 7 |
 | Video | H.264, 640x360 to 1280x720, up to 25 minutes; about 900 files in a row |
 
-An earmv6hf Raspberry Pi was also reported to work (firmware date not recorded).
+A second board, 1280x720 video on a 1280x720 screen:
+
+| | |
+|---|---|
+| Board | Raspberry Pi 2 Model B Rev 1.2 (BCM2837, Cortex-A53), NetBSD 11.99.5 `RPI2` kernel, **earmv6hf** userland (no NEON) |
+| Firmware | **Dec 5 2024** |
+| Packages | `raspberrypi-userland-20170109nb3` (built from a tree that already had the patch above, so it is **patched**; `PKGREVISION` was not bumped yet; replaced by nb4 after the test), `ffmpeg7-7.1.5nb5` |
+| Software path | 21.7 FPS, 871 of 3164 frames dropped (stopped after 105 s) |
+| Hardware path | the whole 242 s video (7276 packets) in real time |
+
+The patch was not applied on this board for that run; a series of runs without
+and with the patch is still to be done.
 
 **Does not work: the firmware of Nov 25 2026.**  With that firmware on the same
 board, `vc_dispmanx_display_open()` of `raspberrypi-userland-20170109` fails for

@@ -232,6 +232,25 @@ done
 
 未確定: 止まった時の GPU の値 (次の停止の記録を待つ)。
 
+## 10. Raspberry Pi 2 Model B Rev 1.2 (earmv6hf、2026-12-18)
+
+`rpi21`: NetBSD 11.99.5、`RPI2` カーネル、`uname -p` = `earmv6hf`、Cortex-A53 600 MHz、
+ファームウェア 2024-12-05、`raspberrypi-userland-20170109nb3` (パッチ入りの tree から作ったので **パッチあり**。
+`PKGREVISION` を上げる前に作ったため、名前は nb3。試験のあとに nb4 に入れ替えた。
+今の nb4 の `BUILD_DATE` は 2026-12-15 18:14)、`ffmpeg7-7.1.5nb5`。
+画面は 1280x720。`mlterm-wscons` と `sayaka` が動いたまま。
+
+| 経路 | コマンド | 結果 |
+|---|---|---|
+| ソフトウェア | `WSFB_HWDEC=1 sudo wsfb-player 1000.mp4` | `sudo` が環境変数を消すので、実際はソフトウェア。21.73 FPS、3164 フレーム中 871 を破棄、105.5 秒で Ctrl-C |
+| ハードウェア | `sudo env WSFB_HWDEC=1 wsfb-player 1000.mp4` | 7276 パケット、242.49 秒、最後まで再生 |
+
+- 1280x720 を等倍で表示するだけでも、NEON のない earmv6hf では実時間に追いつかない。
+  ハードウェアデコードの効果が大きい。
+- `WSFB_HWDEC=1 sudo ...` ではハードウェア経路にならない (README に注意を書いた)。
+- 未確認: 100 回の安定性の試験、画面の見た目
+  (なめらかさ、終了後のコンソール)。
+
 ## 11. 停止 (2): OMX_EmptyThisBuffer が返らない (earmv7hf、2026-12-18)
 
 `armv73` (earmv7hf のテスト機)。見張りの入った版 (`strings` で `teardown timeout` を確認) で、
