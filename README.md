@@ -144,7 +144,7 @@ A second board, 1280x720 video on a 1280x720 screen:
 |---|---|
 | Board | Raspberry Pi 2 Model B Rev 1.2 (BCM2837, Cortex-A53), NetBSD 11.99.5 `RPI2` kernel, **earmv6hf** userland (no NEON) |
 | Firmware | **Dec 5 2024** |
-| Packages | `raspberrypi-userland-20170109nb3` (**without** the patch above), `ffmpeg7-7.1.5nb5` |
+| Packages | `raspberrypi-userland-20170109nb3` (built 2026-12-15 from a tree with the patch above, so it is **patched**; `PKGREVISION` was not bumped yet), `ffmpeg7-7.1.5nb5` |
 | Software path | 21.7 FPS, 871 of 3164 frames dropped (stopped after 105 s) |
 | Hardware path | the whole 242 s video (7276 packets) in real time |
 
